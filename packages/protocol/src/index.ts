@@ -197,6 +197,8 @@ export const Methods = {
   /* F-PRV-1 dev server */
   previewStart: 'preview.start',
   previewStop: 'preview.stop',
+  /* F-PRV-2 URL bar route suggestions from the domain index (§11.7) */
+  previewRoutes: 'preview.routes',
   /* §18.6 element→source + select-and-instruct */
   previewInspect: 'preview.inspect',
   previewLocate: 'preview.locate',

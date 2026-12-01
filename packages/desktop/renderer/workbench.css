@@ -681,6 +681,31 @@ h3 {
 .preview-panel > .hint {
   margin-left: 0;
 }
+.preview-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.preview-tab {
+  display: inline-flex;
+}
+.preview-tab [aria-selected="true"] {
+  border-color: var(--accent, currentColor);
+  font-weight: 600;
+}
+.preview-address {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.preview-address input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.preview-host {
+  flex: 1 1 auto;
+  min-height: 220px;
+  border: 1px solid var(--border);
+}
 table {
   width: 100%;
   border-collapse: collapse;

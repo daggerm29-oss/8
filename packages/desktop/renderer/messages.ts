@@ -374,5 +374,15 @@ export const messages = {
   "accept_8b1f2c": "Accept",
   "reject_2e9c5a": "Reject",
   "accept_all_9a7d33": "Accept all",
-  "reject_all_c1e4b8": "Reject all"
+  "reject_all_c1e4b8": "Reject all",
+  "new_preview_tab_3f1a2c": "New tab",
+  "new_isolated_session_tab_8d4e1b": "New isolated session",
+  "preview_tabs_5c2e9a": "Preview tabs",
+  "preview_tab_0_1_7b3d0f": "Tab {0}: {1}",
+  "close_preview_tab_0_2a6c4d": "Close preview tab {0}",
+  "preview_url_6e0f3b": "Preview URL",
+  "go_preview_url_4b8e2d": "Go",
+  "viewport_preset_1c7f5e": "Viewport",
+  "device_emulation_9a3b6c": "Device",
+  "color_scheme_2d5a8f": "Color scheme"
 } as const;

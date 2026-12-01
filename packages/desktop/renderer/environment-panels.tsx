@@ -3,8 +3,12 @@ import { useState } from "react";
 import { rpc, queryClient, useRpc } from "./rpc";
 import { useWorkbench, type Diagnostic } from "./state";
 import { openFile } from "./explorer";
+import { DesktopPreview } from "./preview-tabs";
 
 export function PreviewPanel() {
+  return window.helixDesktop ? <DesktopPreview /> : <BrowserPreview />;
+}
+function BrowserPreview() {
   const workspace = useWorkbench((state) => state.workspace);
   const [url, setUrl] = useState("");
   const [message, setMessage] = useState<string>(t("no_development_server_running_c05797"));

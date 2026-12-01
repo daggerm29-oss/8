@@ -508,6 +508,13 @@ export class Engine {
       return { defaults: DEFAULT_EGRESS_ALLOWLIST, workspace: rows.filter((r) => !r.tool), tools: [...rows.filter((r) => r.tool), ...this.net.list('engine')] };
     }));
 
+    peer.handle(Methods.previewRoutes, guard<{ workspacePath: string }>((p) => {
+      const idx = this.index(p.workspacePath);
+      idx.update();
+      const seen = new Set<string>();
+      const routes = idx.domain().routes.filter((r) => r.method === 'GET' || r.method === 'ALL' || r.framework === 'next-page').filter((r) => !seen.has(r.path) && seen.add(r.path));
+      return { routes: routes.map((r) => ({ path: r.path, method: r.method, framework: r.framework, file: r.file, line: r.line })) };
+    }));
     peer.handle(Methods.previewStart, guard<{ workspacePath: string }>((p) => this.devServers.start(this.knownWorkspace(p.workspacePath))));
     peer.handle(Methods.previewStop, guard<{ workspacePath: string }>((p) => ({ stopped: this.devServers.stop(this.knownWorkspace(p.workspacePath)) })));
     const previewUrl = (root: string) => {
