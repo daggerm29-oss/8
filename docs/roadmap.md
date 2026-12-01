@@ -255,8 +255,9 @@ Preview and browser
 - [ ] **R1.21 Dev-server detection** (F-PRV-1, FR-20) [§17.2, §17.5] — framework and package-manager detection, TCP health, persisted recipe, HMR passthrough; fixture set of 25 frameworks.
   - Accept [A-local]: `node --test test/devserver-frameworks.test.ts` → on 25 framework fixtures (Next, Vite, Remix, Astro, SvelteKit, Nuxt, Angular, CRA, Gatsby, Express, Fastify, Django, Flask, FastAPI, Rails, Laravel, Spring Boot, Phoenix, Go net/http, Hugo, Jekyll, Eleventy, Storybook, Expo web, Deno Fresh): ≥ 23/25 detected and healthy over TCP; recipe persisted and reused; an edit triggers HMR without a full reload where the framework supports it
   - Blocked: needs a runner with ruby/php/java/go/elixir/hugo/deno toolchains + package downloads for the live ≥ 23/25 TCP-health run (`HELIX_DEVSERVER_LIVE=1`); A-local parts pass (`node --test test/devserver-frameworks.test.ts` → detection 25/25, recipe persisted to `.helix/env.yaml` and reused, HMR websocket update passes through the forwarder without reload; commit 40e013c)
-- [ ] **R1.22 Multi-tab preview** (F-PRV-2, FR-21) [§17.1, §17.3, §17.4] — multiple tabs and browser sessions, viewport presets, device and media emulation, route-suggesting URL bar.
+- [x] **R1.22 Multi-tab preview** (F-PRV-2, FR-21) [§17.1, §17.3, §17.4] — multiple tabs and browser sessions, viewport presets, device and media emulation, route-suggesting URL bar.
   - Accept [A-local]: `cd packages/desktop && npx playwright test e2e/preview-tabs.spec.ts` → two tabs on two routes with separate sessions (cookies differ); viewport presets and device/media emulation change `window.innerWidth` and `prefers-color-scheme`; URL bar suggests routes from the domain index
+  - Evidence: `cd packages/desktop && npx playwright test e2e/preview-tabs.spec.ts` → 1/1 passed (packaged Electron, Xvfb: tabs /alpha and /beta in separate contexts with different `sid` cookies; mobile/tablet presets → innerWidth 375/768, Pixel 8 profile → 412 + Pixel UA; dark/light → prefers-color-scheme matches; URL bar datalist = `/`, `/alpha`, `/beta` from `preview.routes`); regression a11y/crash/layout/workbench 4/4, hardening 4/4; commit b1fb3ef; artifact evals/results/r1-22-preview-tabs.log
 - [ ] **R1.23 Browser automation tools** (F-PRV-5, FR-23) [§18.5] — navigate, click, fill, select, press, scroll, hover, wait_for, assert, screenshot(region), eval, record/replay, addressed by snapshot refs; stale refs return an error.
   - Accept [A-local]: `node --test test/browser-automation.test.ts` → on a fixture app every tool (navigate, click, fill, select, press, scroll, hover, wait_for, assert, screenshot region, eval, record, replay) succeeds by ref; a ref from an old snapshot returns `stale_ref`; a recorded flow replays to the same final state
 - [ ] **R1.24 Telemetry completion** (F-PRV-3, FR-22) [§18.2, §18.3] — source-mapped stacks, perf marks, Web Vitals, dev-overlay and build-error detection, Problems panel updated within 500 ms.
@@ -624,7 +625,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | FR-18 | M1 | Done | RED | R1.9; R1.20; R1.20b | Evidence: `node --test test/policy-config.test.ts` → 4/4 (user/workspace/repo allow/ask/deny per class; deny wins; repo restrict-only) + approvals.test.ts 3/3; commit b6c69aa |
 | FR-19 | M1 | Done | RED | R0.2; R1.7 | Evidence: `node --test test/redteam-containment.test.ts (CI ubuntu-24.04, HELIX_REDTEAM_REQUIRE_BROWSER=1, CI run 43143536991) → 8/8`; commit e803082 (MCP stdio network denied + scoped credentials; agent shell/tools fail closed, R0.2 66ff487) |
 | FR-20 | M1 | Partial | RED | R1.21 | Detection 25/25 fixtures, TCP health, persisted/reused `.helix/env.yaml`, HMR websocket passthrough (devserver-frameworks.test.ts 3/3, commit 40e013c); missing: live ≥ 23/25 healthy run on real toolchains and in-browser HMR-without-reload check (R1.21 Blocked) |
-| FR-21 | M1 | Not started | MISS | R1.22 | Multi-tab, sessions, presets, emulation |
+| FR-21 | M1 | Done | MISS | R1.22 | Evidence: `npx playwright test e2e/preview-tabs.spec.ts` → 1/1 (multi-tab, isolated sessions, viewport presets, device + media emulation); commit b1fb3ef |
 | FR-22 | M1 | Partial | RED | R1.24 | Build errors / dev-overlay detection; source-mapped stacks |
 | FR-23 | M1 | Not started | MISS | R1.23 | All interaction tools |
 | FR-24 | M2 | Partial | RED | R2.5 | Compiler plugins, React owner stack, source maps |
@@ -676,7 +677,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | F-SBX-4 | M2 | Partial | RED | R2.9 | MCP path (MCP not sandboxed); memory-dump test; persisted bindings |
 | F-SBX-5 | M1 | Partial | RED | R1.8; R1.8a; R1.8b | M1 limits/lifecycle pass on CI (R1.8, commit e803082); hard overlay quota on local-unshare (R1.8a: `HELIX_DISK_QUOTA=hard node --test test/sandbox-lifecycle.test.ts` → disk 3/3; commit 50bde71); remaining: hard quota on local-container (R1.8b), PERF-9 warm-start benchmark (R1.38), hydrate from deps cache |
 | F-PRV-1 | M1 | Partial | RED | R1.21 | Detection 25/25, recipe persisted (commit 40e013c); missing: ≥ 90% live start+TCP health on the 25-framework set (needs toolchain runner) |
-| F-PRV-2 | M1 | Partial | RED | R1.22 | All extras; no roadmap follow-up |
+| F-PRV-2 | M1 | Partial | RED | R1.22 | Tabs bound to browser contexts, presets, device and dark/light emulation, route-suggesting URL bar done (preview-tabs.spec.ts 1/1, commit b1fb3ef); missing: AC "HMR visible ≤ 1 s after rebuild" not measured, per-port distinct origins (§17.3) |
 | F-PRV-3 | M1 | Partial | RED | R1.24 | Source maps, Web Vitals, perf marks, overlay detection, Problems panel |
 | F-PRV-4 | M1 | Partial | RED | R1.25 | Build status, pHash, token-size AC, browser-task suite |
 | F-PRV-5 | M1 | Partial | RED | R1.23 | All interaction tools; not scheduled |
@@ -759,5 +760,5 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | PERF-12 | M1 | Not started | NI | R1.38; G1.4 | No benchmark; blocker: No fixture |
 | PERF-13 | M1 | Partial | NI | R1.3; R1.38; G1.4 | Local packaged Electron engine→panel event-stream latency p95 = 34 ms ≤ 50 ms across 128 samples (`cd packages/desktop && npx playwright test e2e/monitor.spec.ts` → 1/1; commit 6cfeda8; artifact `evals/results/r1-3-packaged-monitor-2026-11-11.json`); reference-hardware benchmark and ±10% CI regression gate remain R1.38/G1.4 |
 
-Totals: **154 IDs**: Done 32, Partial 75, Not started 47. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
+Totals: **154 IDs**: Done 33, Partial 75, Not started 46. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
 
