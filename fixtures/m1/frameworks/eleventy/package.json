@@ -1,0 +1,11 @@
+{
+  "name": "fx",
+  "private": true,
+  "scripts": {
+    "start": "eleventy --serve"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@11ty/eleventy": "3.1.2"
+  }
+}

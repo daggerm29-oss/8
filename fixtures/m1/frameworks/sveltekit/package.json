@@ -1,0 +1,14 @@
+{
+  "name": "fx",
+  "private": true,
+  "scripts": {
+    "dev": "vite dev"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@sveltejs/kit": "2.27.0",
+    "@sveltejs/adapter-auto": "6.1.0",
+    "svelte": "5.38.0",
+    "vite": "7.1.0"
+  }
+}

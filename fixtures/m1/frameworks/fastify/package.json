@@ -1,0 +1,10 @@
+{
+  "name": "fx",
+  "private": true,
+  "scripts": {
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "fastify": "5.4.0"
+  }
+}

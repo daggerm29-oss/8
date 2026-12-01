@@ -1,0 +1,127 @@
+{
+  "next": {
+    "framework": "next",
+    "port": 3000,
+    "command": "npm run dev"
+  },
+  "vite": {
+    "framework": "vite",
+    "port": 5173,
+    "command": "pnpm run dev"
+  },
+  "remix": {
+    "framework": "remix",
+    "port": 5173,
+    "command": "npm run dev"
+  },
+  "astro": {
+    "framework": "astro",
+    "port": 4321,
+    "command": "npm run dev"
+  },
+  "sveltekit": {
+    "framework": "sveltekit",
+    "port": 5173,
+    "command": "npm run dev"
+  },
+  "nuxt": {
+    "framework": "nuxt",
+    "port": 3000,
+    "command": "npm run dev"
+  },
+  "angular": {
+    "framework": "angular",
+    "port": 4200,
+    "command": "npm run start"
+  },
+  "cra": {
+    "framework": "cra",
+    "port": 3000,
+    "command": "yarn run start"
+  },
+  "gatsby": {
+    "framework": "gatsby",
+    "port": 8000,
+    "command": "npm run dev"
+  },
+  "express": {
+    "framework": "express",
+    "port": 3000,
+    "command": "npm run start"
+  },
+  "fastify": {
+    "framework": "fastify",
+    "port": 3100,
+    "command": "npm run dev"
+  },
+  "django": {
+    "framework": "django",
+    "port": 8000,
+    "command": "python manage.py runserver 127.0.0.1:8000"
+  },
+  "flask": {
+    "framework": "flask",
+    "port": 5000,
+    "command": "flask --app app run --debug --host 127.0.0.1 --port 5000"
+  },
+  "fastapi": {
+    "framework": "fastapi",
+    "port": 8000,
+    "command": "uv run uvicorn main:api --reload --host 127.0.0.1 --port 8000"
+  },
+  "rails": {
+    "framework": "rails",
+    "port": 3000,
+    "command": "bin/rails server -b 127.0.0.1 -p 3000"
+  },
+  "laravel": {
+    "framework": "laravel",
+    "port": 8000,
+    "command": "php artisan serve --host=127.0.0.1 --port=8000"
+  },
+  "spring-boot": {
+    "framework": "spring-boot",
+    "port": 8081,
+    "command": "mvn spring-boot:run"
+  },
+  "phoenix": {
+    "framework": "phoenix",
+    "port": 4000,
+    "command": "mix phx.server"
+  },
+  "go-net-http": {
+    "framework": "go-net-http",
+    "port": 8090,
+    "command": "go run ."
+  },
+  "hugo": {
+    "framework": "hugo",
+    "port": 1313,
+    "command": "hugo server --bind 127.0.0.1 --port 1313"
+  },
+  "jekyll": {
+    "framework": "jekyll",
+    "port": 4000,
+    "command": "bundle exec jekyll serve --livereload --host 127.0.0.1 --port 4000"
+  },
+  "eleventy": {
+    "framework": "eleventy",
+    "port": 8080,
+    "command": "npm run start"
+  },
+  "storybook": {
+    "framework": "storybook",
+    "port": 6006,
+    "command": "npm run storybook"
+  },
+  "expo-web": {
+    "framework": "expo-web",
+    "port": 8081,
+    "command": "npm run web"
+  },
+  "deno-fresh": {
+    "framework": "deno-fresh",
+    "port": 8000,
+    "command": "deno task start"
+  }
+}

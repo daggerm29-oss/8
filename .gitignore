@@ -34,3 +34,4 @@ next-env.d.ts
 /packages/desktop/release/
 /packages/desktop/test-results/
 /packages/desktop/playwright-report/
+!fixtures/m1/frameworks/**/.env

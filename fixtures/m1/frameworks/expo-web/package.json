@@ -1,0 +1,15 @@
+{
+  "name": "fx",
+  "private": true,
+  "scripts": {
+    "start": "expo start",
+    "web": "expo start --web"
+  },
+  "dependencies": {
+    "expo": "53.0.20",
+    "react": "19.0.0",
+    "react-dom": "19.0.0",
+    "react-native": "0.79.5",
+    "react-native-web": "0.20.0"
+  }
+}
