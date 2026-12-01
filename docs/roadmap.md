@@ -238,8 +238,11 @@ Context and agent
 - [x] **R1.18 Hooks completion** (F-AGT-5) [§9.7] — `pre_commit` and `session_start` events; declared hook permissions enforced.
   - Accept [A-local]: `node --test test/skills.test.ts test/hooks-lifecycle.test.ts` → `pre_commit` hook blocks a commit on non-zero exit; `session_start` runs once per session; a hook writing outside its declared permissions is denied
   - Evidence: `cd packages/engine && node --test test/skills.test.ts test/hooks-lifecycle.test.ts` → 14/14 pass incl. redteam-containment (pre_commit exit 1 blocks `runtime.commit` and leaves HEAD unchanged, exit 0 commits; `session_start` runs once across 3 model turns and again only for a new session; a hook that creates or modifies files outside `permissions.write` is rolled back byte-for-byte, reported `denied` and blocks); `npx tsc -p tsconfig.helix.json` → exit 0; commit 25bb3e5
-- [ ] **R1.19 Atomic changesets** (FR-13) [§9.3, §31.2] — create/edit/rename/delete tools grouped into one changeset with per-hunk accept/reject.
+- [x] **R1.19 Atomic changesets** (FR-13) [§9.3, §31.2] — create/edit/rename/delete tools grouped into one changeset with per-hunk accept/reject.
   - Accept [A-local]: `node --test test/changeset.test.ts` → create + edit + rename + delete form one changeset; rejecting one hunk leaves the others applied; rejecting the changeset restores all four files byte-for-byte
+  - Evidence: `cd packages/engine && node --test test/changeset.test.ts` → 4/4 pass (one changeset of create+edit+rename+delete with 5 hunks; rejecting the alpha hunk leaves BETA/add/rename/delete applied; rejectAll restores all files byte-for-byte incl. binary + CRLF); commit 441e6e0; artifact evals/results/r1-19-changeset-2026-12-01.log
+- [ ] **R1.19b Changeset review surface** (FR-13) [§9.3, §31.2] — expose the task changeset over engine RPC (list hunks, accept/reject hunk, accept/reject all) and render per-hunk accept/reject in the workbench diff view.
+  - Accept [A-local]: `node --test test/changeset-rpc.test.ts` → over the engine WebSocket, a task that creates/edits/renames/deletes files lists its hunks; rejecting one hunk via RPC leaves the others applied; rejecting all restores the files byte-for-byte
 - [ ] **R1.20 Approval queue completion** (F-ORC-4, FR-18) [§10.5, §25.4] — batch approve/deny; approvable classes for network domain, MCP tool, git push, deploy.
   - Accept [A-local]: `node --test test/approvals.test.ts` → batch approve of 5 pending requests applies to those 5 only; `git_push` and `deploy` classes are approvable (production deploy stays ask, see R1.46); prompt text cannot change any decision
 
@@ -607,7 +610,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | FR-10 | M1 (import graph), M2 (call graph; plan §19, §11) | Partial (audit FV, residual gap) | FV | M2 Code graph v0; R2.2 | M1 part: impact queries on the import graph without an LLM (re-verify); M2: precision limited by heuristic graph outside TS |
 | FR-11 | M1 | Done | FV | R1.10 | Evidence: `node --test test/indexer.test.ts` → `.helixignore`, secret files absent; commit 594dd0d |
 | FR-12 | M1 | Done | RED | R1.16 | Evidence: `cd packages/engine && node --test test/plan-review.test.ts` → 1/1 pass (plan edit → approve → execution task with the edited plan; verification gates then run as before); commit afdfc55 |
-| FR-13 | M1 | Not started | MISS | R1.19 | Rename/delete tools, atomic changeset, per-hunk accept/reject |
+| FR-13 | M1 | Partial | MISS | R1.19; R1.19b | Engine changeset done (R1.19 evidence: changeset.test.ts 4/4, commit 441e6e0); no RPC/workbench per-hunk review surface for the user (R1.19b) |
 | FR-14 | M1 | Done | FV | M0 tools; M1 parsers | Evidence: `node --test test/sandbox.test.ts test/m1.test.ts` → 16/16 pass, sandbox command execution/live stdout/stderr streaming, structured diagnostics and retry feedback, rollback; commit 222a759 |
 | FR-15 | M1 (Explore), M3 (general) | Not started | DEF(M3) | M1 T6; M3 General subagents + DAG | General subagents not on `main` |
 | FR-16 | M3 | Not started | DEF(M3) | M3 Write leases + worktrees; R3.3 | Not on `main`; two open defects |
@@ -750,5 +753,5 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | PERF-12 | M1 | Not started | NI | R1.38; G1.4 | No benchmark; blocker: No fixture |
 | PERF-13 | M1 | Partial | NI | R1.3; R1.38; G1.4 | Local packaged Electron engine→panel event-stream latency p95 = 34 ms ≤ 50 ms across 128 samples (`cd packages/desktop && npx playwright test e2e/monitor.spec.ts` → 1/1; commit 6cfeda8; artifact `evals/results/r1-3-packaged-monitor-2026-11-11.json`); reference-hardware benchmark and ±10% CI regression gate remain R1.38/G1.4 |
 
-Totals: **154 IDs**: Done 29, Partial 77, Not started 48. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
+Totals: **154 IDs**: Done 29, Partial 78, Not started 47. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
 
