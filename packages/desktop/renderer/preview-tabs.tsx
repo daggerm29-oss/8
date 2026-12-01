@@ -135,20 +135,20 @@ export function DesktopPreview() {
         </datalist>
         <button type="submit" disabled={busy}>{t("go_preview_url_4b8e2d")}</button>
         <label>
-          {t("viewport_preset_1c7f5e")}
-          <select disabled={!active} value={active?.viewport ?? "responsive"} onChange={(event) => emulate({ viewport: event.target.value })}>
+          <span aria-hidden="true">{t("viewport_preset_1c7f5e")}</span>
+          <select aria-label={t("viewport_preset_1c7f5e")} disabled={!active} value={active?.viewport ?? "responsive"} onChange={(event) => emulate({ viewport: event.target.value })}>
             {VIEWPORTS.map((v) => <option key={v} value={v}>{v}</option>)}
           </select>
         </label>
         <label>
-          {t("device_emulation_9a3b6c")}
-          <select disabled={!active} value={active?.deviceProfile ?? "none"} onChange={(event) => emulate({ device: event.target.value })}>
+          <span aria-hidden="true">{t("device_emulation_9a3b6c")}</span>
+          <select aria-label={t("device_emulation_9a3b6c")} disabled={!active} value={active?.deviceProfile ?? "none"} onChange={(event) => emulate({ device: event.target.value })}>
             {DEVICES.map((v) => <option key={v} value={v}>{v}</option>)}
           </select>
         </label>
         <label>
-          {t("color_scheme_2d5a8f")}
-          <select disabled={!active} value={active?.colorScheme ?? "system"} onChange={(event) => emulate({ colorScheme: event.target.value })}>
+          <span aria-hidden="true">{t("color_scheme_2d5a8f")}</span>
+          <select aria-label={t("color_scheme_2d5a8f")} disabled={!active} value={active?.colorScheme ?? "system"} onChange={(event) => emulate({ colorScheme: event.target.value })}>
             {SCHEMES.map((v) => <option key={v} value={v}>{v}</option>)}
           </select>
         </label>
