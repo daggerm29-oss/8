@@ -39,7 +39,7 @@ import { globalRedactor } from '../util/redact.ts';
 import { unifiedDiff, type FileDiff } from '../util/diff.ts';
 
 import { gitCommit } from '../workspace/git.ts';
-import { Changeset } from '../workspace/changeset.ts';
+import { Changeset, hostChangesetFs, type ChangesetStatus, type Hunk } from '../workspace/changeset.ts';
 import { taskActivity } from './activity.ts';
 import { applyPlanEdit, approvedPlanPrompt, type PlanEdit } from './plan-review.ts';
 
@@ -1054,6 +1054,33 @@ export class TaskRuntime {
    * Diff of the workspace now vs its state before checkpoint `target` (default: whole task) — the exact
    * change set `restore(task, target)` would revert (F-UI-1 diff view).
    */
+  /** Pending hunks of the task's changeset (FR-13); `id: null` when the task changed no files. */
+  async changesetHunks(task: string): Promise<{ id: string | null; status: ChangesetStatus | 'none'; paths: string[]; hunks: Hunk[] }> {
+    const r = this.row(task);
+    const cs = this.changesets.get(task);
+    if (!cs) return { id: null, status: 'none', paths: [], hunks: [] };
+    if (!this.running.has(task)) cs.rebind(hostChangesetFs(this.wsPath(r.ws)));
+    return { id: cs.id, status: cs.status(), paths: cs.paths(), hunks: await cs.hunks() };
+  }
+
+  /**
+   * The user's per-hunk (or whole-changeset, when `hunk` is omitted) decision. A UI action, never a tool call; runs on
+   * the host like `checkpoint.restore`, so the task must not be running. Audited as `changeset.decided`.
+   */
+  async changesetDecide(task: string, p: { hunk?: string; decision: 'accept' | 'reject' }): Promise<Awaited<ReturnType<TaskRuntime['changesetHunks']>>> {
+    if (p.decision !== 'accept' && p.decision !== 'reject') throw new Error(`decision must be accept or reject`);
+    if (p.hunk !== undefined && (typeof p.hunk !== 'string' || !p.hunk)) throw new Error('hunk must be a hunk id');
+    const r = this.row(task);
+    if (this.running.has(task)) throw new Error(`task ${task} is running; cancel it or wait before reviewing its changeset`);
+    const cs = this.changesets.get(task);
+    if (!cs) throw new Error(`task ${task} has no changeset`);
+    cs.rebind(hostChangesetFs(this.wsPath(r.ws)));
+    if (p.hunk) await (p.decision === 'accept' ? cs.acceptHunk(p.hunk) : cs.rejectHunk(p.hunk));
+    else await (p.decision === 'accept' ? cs.acceptAll() : cs.rejectAll());
+    this.publish(task, r.ws, 'changeset.decided', { changeset: cs.id, hunk: p.hunk ?? null, decision: p.decision, status: cs.status() }, 'audit');
+    return this.changesetHunks(task);
+  }
+
   diff(task: string, target?: string): FileDiff[] {
     const r = this.row(task);
     const root = this.wsPath(r.ws);

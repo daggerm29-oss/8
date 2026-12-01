@@ -366,5 +366,13 @@ export const messages = {
   "_required_gates_are_still_red_f14510": " Required gates are still red ",
   "why_is_it_acceptable_to_finish_anyway_this_is_8c6ce0": "Why is it acceptable to finish anyway? This is written to the audit log.",
   "waiver_reason_f0ff7a": "Waiver reason",
-  "waive_and_mark_done_daddd6": "Waive and mark done "
+  "waive_and_mark_done_daddd6": "Waive and mark done ",
+  "changeset_review_5b1c2e": "Changeset review",
+  "review_changes_0f4a1d": "Review {0} pending changes",
+  "accept_hunk_in_0_7c3e90": "Accept change in {0}",
+  "reject_hunk_in_0_4d6a11": "Reject change in {0}",
+  "accept_8b1f2c": "Accept",
+  "reject_2e9c5a": "Reject",
+  "accept_all_9a7d33": "Accept all",
+  "reject_all_c1e4b8": "Reject all"
 } as const;

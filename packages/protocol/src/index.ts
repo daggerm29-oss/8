@@ -150,6 +150,9 @@ export const Methods = {
   diagnosticsParse: 'diagnostics.parse',
   /* M1 — workbench (F-UI-1) */
   checkpointDiff: 'checkpoint.diff',
+  /* M1 — atomic changesets (FR-13) */
+  changesetHunks: 'changeset.hunks',
+  changesetDecide: 'changeset.decide',
   approvalList: 'agent.approvals.list',
   workspaceList: 'workspace.list',
   workspaceOpen: 'workspace.open',

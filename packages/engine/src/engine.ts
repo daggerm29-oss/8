@@ -361,6 +361,8 @@ export class Engine {
     peer.handle(Methods.planApprove, guard<{ task: string; planId?: string; policyProfile?: 'headless' | 'interactive'; preapprove?: string[] }>((p) => this.runtime.planApprove(p.task, p)));
     peer.handle(Methods.diagnosticsParse, guard<{ command: string; output: string }>((p) => parseDiagnostics(p.command, p.output)));
     peer.handle(Methods.checkpointDiff, guard<{ task: string; checkpoint?: string }>((p) => this.runtime.diff(p.task, p.checkpoint)));
+    peer.handle(Methods.changesetHunks, guard<{ task: string }>((p) => this.runtime.changesetHunks(p.task)));
+    peer.handle(Methods.changesetDecide, guard<{ task: string; hunk?: string; decision: 'accept' | 'reject' }>((p) => this.runtime.changesetDecide(p.task, p)));
     peer.handle(Methods.approvalList, guard<{ task?: string }>((p) => this.runtime.approvalList(p.task)));
     peer.handle(Methods.workspaceList, guard(() => this.runtime.workspaces()));
     peer.handle(Methods.workspaceOpen, guard<{ workspacePath: string }>((p) => {

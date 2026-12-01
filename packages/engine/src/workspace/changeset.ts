@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { dirname, relative, resolve, sep } from 'node:path';
 import { FileOpError } from '../sandbox/files.ts';
 import { lineOps } from '../util/diff.ts';
 
@@ -9,6 +11,47 @@ export interface ChangesetFs {
   deleteFile(abs: string, signal?: AbortSignal): Promise<void>;
   renameFile(from: string, to: string, signal?: AbortSignal): Promise<void>;
   relative(abs: string): string;
+}
+
+/**
+ * Host-side backend for user review decisions after the task's sandbox is gone (same trust level as
+ * `checkpoint.restore`, which also writes on the host). Every path must stay under the real workspace root.
+ */
+export function hostChangesetFs(root: string): ChangesetFs {
+  const real = realpathSync(root);
+  const inside = (abs: string): string => {
+    const p = resolve(abs);
+    if (p !== real && !p.startsWith(real + sep)) throw new FileOpError('EESCAPE', `path ${abs} is outside the workspace`);
+    return p;
+  };
+  const wrap = <T>(fn: () => T): T => {
+    try {
+      return fn();
+    } catch (e) {
+      const err = e as NodeJS.ErrnoException;
+      if (err instanceof FileOpError) throw err;
+      throw new FileOpError(err.code ?? 'EIO', err.message);
+    }
+  };
+  return {
+    readBytes: async (abs) => wrap(() => readFileSync(inside(abs))),
+    writeBytes: async (abs, data) => wrap(() => {
+      const p = inside(abs);
+      mkdirSync(dirname(p), { recursive: true });
+      const tmp = `${p}.helix-cs-${process.pid}`;
+      writeFileSync(tmp, data);
+      renameSync(tmp, p);
+    }),
+    deleteFile: async (abs) => wrap(() => unlinkSync(inside(abs))),
+    renameFile: async (from, to) => wrap(() => {
+      const a = inside(from);
+      const b = inside(to);
+      if (existsSync(b)) throw new FileOpError('EEXIST', `${relative(real, b)} already exists`);
+      mkdirSync(dirname(b), { recursive: true });
+      renameSync(a, b);
+    }),
+    relative: (abs) => relative(real, abs) || '.',
+  };
 }
 
 export type HunkKind = 'add' | 'delete' | 'modify' | 'rename';
@@ -51,11 +94,16 @@ export class Changeset {
   private decided = { accepted: 0, rejected: 0 };
   private closed: 'accepted' | 'rejected' | null = null;
 
-  private readonly fs: ChangesetFs;
+  private fs: ChangesetFs;
 
   constructor(fs: ChangesetFs, id: string = `cs_${randomUUID().slice(0, 8)}`) {
     this.fs = fs;
     this.id = id;
+  }
+
+  /** Switch the file backend, e.g. from the task sandbox (destroyed when the task ends) to the host for user review. */
+  rebind(fs: ChangesetFs): void {
+    this.fs = fs;
   }
 
   private async current(abs: string): Promise<Bytes> {
