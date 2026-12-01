@@ -3,8 +3,10 @@ import { createRequire } from 'node:module';
 /** One file-tool operation (§16.3). Paths are absolute workspace paths already checked by `resolvePath` on the host. */
 export type FileRequest =
   | { op: 'stat'; root: string; path: string }
-  | { op: 'read'; root: string; path: string }
-  | { op: 'write'; root: string; path: string; content: string }
+  | { op: 'read'; root: string; path: string; encoding?: 'base64' }
+  | { op: 'write'; root: string; path: string; content: string; encoding?: 'base64' }
+  | { op: 'delete'; root: string; path: string }
+  | { op: 'rename'; root: string; path: string; to: string }
   | { op: 'list'; root: string; path: string; depth: number }
   | { op: 'search'; root: string; path: string; pattern: string; glob?: string };
 
@@ -69,13 +71,27 @@ function helixFileOp(req) {
     }
     case 'read': {
       const fd = fs.openSync(p, fs.constants.O_RDONLY | NOFOLLOW);
-      try { return fs.readFileSync(fd, 'utf8'); } finally { fs.closeSync(fd); }
+      try { return fs.readFileSync(fd, req.encoding === 'base64' ? 'base64' : 'utf8'); } finally { fs.closeSync(fd); }
     }
     case 'write': {
       fs.mkdirSync(path.dirname(p), { recursive: true });
       real(root, path.dirname(p));
       const fd = fs.openSync(p, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | NOFOLLOW, 0o644);
-      try { fs.writeFileSync(fd, req.content); } finally { fs.closeSync(fd); }
+      try { fs.writeFileSync(fd, req.encoding === 'base64' ? Buffer.from(req.content, 'base64') : req.content); } finally { fs.closeSync(fd); }
+      return true;
+    }
+    case 'delete': {
+      if (fs.statSync(p).isDirectory()) throw Object.assign(new Error(req.path + ' is a directory'), { code: 'EISDIR' });
+      fs.unlinkSync(p);
+      return true;
+    }
+    case 'rename': {
+      const q = real(root, path.resolve(root, req.to));
+      if (!fs.existsSync(p)) throw Object.assign(new Error(req.path + ' does not exist'), { code: 'ENOENT' });
+      if (fs.existsSync(q)) throw Object.assign(new Error(req.to + ' already exists'), { code: 'EEXIST' });
+      fs.mkdirSync(path.dirname(q), { recursive: true });
+      real(root, path.dirname(q));
+      fs.renameSync(p, q);
       return true;
     }
     case 'list': {

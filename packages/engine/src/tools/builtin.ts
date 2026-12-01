@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { ToolRegistry, type PreviewCapture, type Tool } from './registry.ts';
 import type { LocalSandbox } from '../sandbox/sandbox.ts';
 import { FileOpError } from '../sandbox/files.ts';
+import type { Changeset } from '../workspace/changeset.ts';
 import { codeSearch, domainMap, findSymbol, graphQueryTool, impactTool, structuralSearchTool } from './index-tools.ts';
 import { formatSnapshot } from '../preview/browser.ts';
 import { smokeCheck } from '../verify/testgen.ts';
@@ -68,13 +69,72 @@ async function readOrMissing(sandbox: LocalSandbox, abs: string, signal?: AbortS
   }
 }
 
-async function writeWithCheckpoint(sandbox: LocalSandbox, abs: string, content: string, beforeWrite?: (p: string, prev: string | null) => void, signal?: AbortSignal): Promise<void> {
-  if (beforeWrite) {
-    const prev = await readOrMissing(sandbox, abs, signal);
-    beforeWrite(abs, typeof prev === 'string' ? prev : null);
-  }
-  await sandbox.writeText(abs, content, signal);
+async function checkpointPrev(sandbox: LocalSandbox, abs: string, beforeWrite?: (p: string, prev: string | null) => void, signal?: AbortSignal): Promise<void> {
+  if (!beforeWrite) return;
+  const prev = await readOrMissing(sandbox, abs, signal);
+  beforeWrite(abs, typeof prev === 'string' ? prev : null);
 }
+
+async function writeWithCheckpoint(sandbox: LocalSandbox, abs: string, content: string, beforeWrite?: (p: string, prev: string | null) => void, signal?: AbortSignal, changeset?: Changeset): Promise<void> {
+  await checkpointPrev(sandbox, abs, beforeWrite, signal);
+  if (changeset) await changeset.write(abs, content);
+  else await sandbox.writeText(abs, content, signal);
+}
+
+const createFile: Tool = {
+  spec: {
+    name: 'create_file',
+    description: 'Create a new file with the full content. Fails if the path already exists (use edit_file or write_file).',
+    inputSchema: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] },
+  },
+  async run(args, { sandbox, beforeWrite, signal, changeset }) {
+    const abs = sandbox.resolvePath(String(args.path), 'write');
+    if ((await readOrMissing(sandbox, abs, signal)) !== null) return { content: `${args.path} already exists; use edit_file`, isError: true };
+    await checkpointPrev(sandbox, abs, beforeWrite, signal);
+    if (changeset) await changeset.create(abs, String(args.content));
+    else await sandbox.writeText(abs, String(args.content), signal);
+    return { content: `created ${sandbox.relative(abs)}${changeset ? ` in changeset ${changeset.id}` : ''}`, summary: `created ${sandbox.relative(abs)}` };
+  },
+};
+
+const deleteFile: Tool = {
+  spec: {
+    name: 'delete_file',
+    description: 'Delete a file. The deletion is part of the task changeset and can be rejected by the user.',
+    inputSchema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] },
+  },
+  async run(args, { sandbox, beforeWrite, signal, changeset }) {
+    const abs = sandbox.resolvePath(String(args.path), 'write');
+    const prev = await readOrMissing(sandbox, abs, signal);
+    if (prev === null) return { content: `file not found: ${args.path}`, isError: true };
+    if (prev === DIRECTORY) return { content: `${args.path} is a directory; only files can be deleted`, isError: true };
+    beforeWrite?.(abs, prev);
+    if (changeset) await changeset.delete(abs);
+    else await sandbox.deleteFile(abs, signal);
+    return { content: `deleted ${sandbox.relative(abs)}`, summary: `deleted ${sandbox.relative(abs)}` };
+  },
+};
+
+const renameFile: Tool = {
+  spec: {
+    name: 'rename_file',
+    description: 'Rename or move a file. Fails if the destination exists.',
+    inputSchema: { type: 'object', properties: { path: { type: 'string' }, new_path: { type: 'string' } }, required: ['path', 'new_path'] },
+  },
+  async run(args, { sandbox, beforeWrite, signal, changeset }) {
+    const from = sandbox.resolvePath(String(args.path), 'write');
+    const to = sandbox.resolvePath(String(args.new_path), 'write');
+    const prev = await readOrMissing(sandbox, from, signal);
+    if (prev === null) return { content: `file not found: ${args.path}`, isError: true };
+    if (prev === DIRECTORY) return { content: `${args.path} is a directory; only files can be renamed`, isError: true };
+    if ((await readOrMissing(sandbox, to, signal)) !== null) return { content: `${args.new_path} already exists`, isError: true };
+    beforeWrite?.(from, prev);
+    beforeWrite?.(to, null);
+    if (changeset) await changeset.rename(from, to);
+    else await sandbox.renameFile(from, to, signal);
+    return { content: `renamed ${sandbox.relative(from)} → ${sandbox.relative(to)}`, summary: `renamed ${sandbox.relative(from)}` };
+  },
+};
 
 const writeFile: Tool = {
   spec: {
@@ -82,9 +142,9 @@ const writeFile: Tool = {
     description: 'Create or overwrite a file with the full content. Prefer edit_file for small changes to existing files.',
     inputSchema: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] },
   },
-  async run(args, { sandbox, beforeWrite, signal }) {
+  async run(args, { sandbox, beforeWrite, signal, changeset }) {
     const abs = sandbox.resolvePath(String(args.path), 'write');
-    await writeWithCheckpoint(sandbox, abs, String(args.content), beforeWrite, signal);
+    await writeWithCheckpoint(sandbox, abs, String(args.content), beforeWrite, signal, changeset);
     return { content: `wrote ${sandbox.relative(abs)} (${String(args.content).split('\n').length} lines)`, summary: `wrote ${sandbox.relative(abs)}` };
   },
 };
@@ -95,7 +155,7 @@ const editFile: Tool = {
     description: 'Replace an exact string in a file. old_string must match exactly once unless replace_all is true. Include enough context to be unique.',
     inputSchema: { type: 'object', properties: { path: { type: 'string' }, old_string: { type: 'string', minLength: 1 }, new_string: { type: 'string' }, replace_all: { type: 'boolean' } }, required: ['path', 'old_string', 'new_string'] },
   },
-  async run(args, { sandbox, beforeWrite, signal }) {
+  async run(args, { sandbox, beforeWrite, signal, changeset }) {
     const abs = sandbox.resolvePath(String(args.path), 'write');
     const text = await readOrMissing(sandbox, abs, signal);
     if (typeof text !== 'string') return { content: `file not found: ${args.path}`, isError: true };
@@ -104,7 +164,7 @@ const editFile: Tool = {
     if (count === 0) return { content: `old_string not found in ${args.path}. Re-read the file and copy the exact text (including whitespace).`, isError: true };
     if (count > 1 && !args.replace_all) return { content: `old_string matches ${count} times in ${args.path}; add surrounding context or set replace_all`, isError: true };
     const next = args.replace_all ? text.split(oldS).join(String(args.new_string)) : text.replace(oldS, () => String(args.new_string));
-    await writeWithCheckpoint(sandbox, abs, next, beforeWrite, signal);
+    await writeWithCheckpoint(sandbox, abs, next, beforeWrite, signal, changeset);
     return { content: `edited ${sandbox.relative(abs)} (${args.replace_all ? count : 1} replacement${count > 1 && args.replace_all ? 's' : ''})`, summary: `edited ${sandbox.relative(abs)}` };
   },
 };
@@ -324,6 +384,6 @@ export const submitPlan: Tool = {
 
 export function builtinTools(): ToolRegistry {
   const reg = new ToolRegistry();
-  for (const t of [readFile, listDir, search, findSymbol, codeSearch, impactTool, domainMap, structuralSearchTool, graphQueryTool, writeFile, editFile, runShell, startDevServerTool, previewScreenshot, previewConsole, previewSnapshot, exploreTool, proposeTest, useSkill, submitPlan]) reg.register(t);
+  for (const t of [readFile, listDir, search, findSymbol, codeSearch, impactTool, domainMap, structuralSearchTool, graphQueryTool, writeFile, editFile, createFile, deleteFile, renameFile, runShell, startDevServerTool, previewScreenshot, previewConsole, previewSnapshot, exploreTool, proposeTest, useSkill, submitPlan]) reg.register(t);
   return reg;
 }

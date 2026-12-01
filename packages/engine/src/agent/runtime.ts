@@ -39,6 +39,7 @@ import { globalRedactor } from '../util/redact.ts';
 import { unifiedDiff, type FileDiff } from '../util/diff.ts';
 
 import { gitCommit } from '../workspace/git.ts';
+import { Changeset } from '../workspace/changeset.ts';
 import { taskActivity } from './activity.ts';
 import { applyPlanEdit, approvedPlanPrompt, type PlanEdit } from './plan-review.ts';
 
@@ -171,6 +172,16 @@ export class TaskRuntime {
   private readonly demoted = new Map<string, Set<string>>();
   /** Replay tasks: recorded tool results served instead of running tools. */
   private readonly replays = new Map<string, ToolScript>();
+  private readonly changesets = new Map<string, Changeset>();
+
+  /** The task's open changeset (FR-13); a new one starts after the previous one was accepted or rejected. */
+  changesetFor(taskId: string, sandbox: LocalSandbox): Changeset {
+    const cur = this.changesets.get(taskId);
+    if (cur && (cur.status() === 'open' || cur.status() === 'partial')) return cur;
+    const next = new Changeset(sandbox);
+    this.changesets.set(taskId, next);
+    return next;
+  }
 
   private readonly pauses = new Map<string, { ready: Promise<void>; acknowledge(): void; wait: Promise<void>; release(): void; previous: TaskStatus }>();
   private readonly unsubscribeActivity: () => void;
@@ -1427,6 +1438,7 @@ export class TaskRuntime {
               previewBrowser: this.previewBrowserFor(sandbox.root),
               explore: (question) => this.explore(t, question, sandbox, signal, index, toolId),
               beforeWrite: (abs, prev) => this.checkpoint(t, sandbox, abs, prev, checkpointId),
+              changeset: this.changesetFor(t.id, sandbox),
               submitArtifact: t.policy_profile === 'plan' ? (kind, title, data) => {
                 const artId = this.saveArtifact(t.id, kind, title, data);
                 this.publish(t.id, t.ws, 'artifact.created', { artifactId: artId, kind, title });

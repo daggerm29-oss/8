@@ -6,6 +6,7 @@ import type { JsonSchema, ToolSpec } from '@helix/protocol';
 import type { LocalSandbox } from '../sandbox/sandbox.ts';
 import type { WorkspaceIndex } from '../index/index.ts';
 import type { SpanRunner } from '../obs/tracing.ts';
+import type { Changeset } from '../workspace/changeset.ts';
 
 export interface ToolContext {
   sandbox: LocalSandbox;
@@ -22,6 +23,8 @@ export interface ToolContext {
   submitArtifact?: (kind: string, title: string, data: unknown) => string;
   /** Called with the previous content (null = new file) before any write, for checkpoints (§20.3). */
   beforeWrite?: (absPath: string, previous: string | null) => void;
+  /** The task's atomic changeset (FR-13); file tools record create/edit/rename/delete into it when present. */
+  changeset?: Changeset;
   /** Start (or reuse) the workspace dev server (F-PRV-1); resolves once it answers HTTP. */
   startDevServer?: () => Promise<{ url: string; command: string; port: number }>;
   /** Run the read-only explore subagent (F-ORC-1) on a question; resolves to its short summary. */

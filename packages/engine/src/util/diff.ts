@@ -20,9 +20,9 @@ function splitLines(s: string | null): string[] {
   return lines;
 }
 
-type Op = { t: ' ' | '-' | '+'; line: string; a: number; b: number };
+export type Op = { t: ' ' | '-' | '+'; line: string; a: number; b: number };
 
-function lineOps(a: string[], b: string[]): Op[] {
+export function lineOps(a: string[], b: string[]): Op[] {
   let pre = 0;
   while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre++;
   let suf = 0;

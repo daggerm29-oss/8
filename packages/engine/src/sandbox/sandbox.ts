@@ -814,6 +814,22 @@ export class LocalSandbox {
     await this.fileOp<boolean>({ op: 'write', root: this.root, path: abs, content }, { signal });
   }
 
+  async readBytes(abs: string, signal?: AbortSignal): Promise<Buffer> {
+    return Buffer.from(await this.fileOp<string>({ op: 'read', root: this.root, path: abs, encoding: 'base64' }, { signal }), 'base64');
+  }
+
+  async writeBytes(abs: string, data: Buffer, signal?: AbortSignal): Promise<void> {
+    await this.fileOp<boolean>({ op: 'write', root: this.root, path: abs, content: data.toString('base64'), encoding: 'base64' }, { signal });
+  }
+
+  async deleteFile(abs: string, signal?: AbortSignal): Promise<void> {
+    await this.fileOp<boolean>({ op: 'delete', root: this.root, path: abs }, { signal });
+  }
+
+  async renameFile(from: string, to: string, signal?: AbortSignal): Promise<void> {
+    await this.fileOp<boolean>({ op: 'rename', root: this.root, path: from, to }, { signal });
+  }
+
   listDir(abs: string, depth: number, signal?: AbortSignal): Promise<string[]> {
     return this.fileOp<string[]>({ op: 'list', root: this.root, path: abs, depth }, { signal });
   }
