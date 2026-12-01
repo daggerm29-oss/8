@@ -7,10 +7,36 @@ export type ActionClass = 'read' | 'write' | 'exec' | 'network' | 'destructive';
 export type PolicyProfile = 'headless' | 'interactive' | 'plan';
 export type Verdict = 'allow' | 'ask' | 'deny';
 
+/** User-facing approval classes (§10.5); preapprovals and batch approvals may name them. */
+export type ApprovalClass =
+  | 'read' | 'fs.write' | 'fs.delete' | 'shell.exec' | 'net.domain' | 'mcp.tool'
+  | 'git.commit' | 'git.push' | 'deploy' | 'deploy.production' | 'dependency.install';
+
 export interface PolicyDecision {
   verdict: Verdict;
   actionClass: ActionClass;
+  approvalClass: ApprovalClass;
   reason: string;
+}
+
+/** Deploy CLIs (FR-18 `deploy` class). Production deploys are a separate class that is never preapprovable (R1.46). */
+const DEPLOY = /\b(vercel|netlify|flyctl|fly|firebase|wrangler|railway|surge|heroku|amplify)\b[^;&|\n]*\b(deploy|publish|up|release)\b|\bvercel(\s+--?[\w-]+(=\S+)?)*\s*($|[;&|\n])|\bgcloud\s+(app|run)\s+deploy\b|\bkubectl\s+(apply|rollout)\b|\bhelm\s+(install|upgrade)\b|\bdocker\s+push\b/;
+const PRODUCTION = /(^|\s)(--prod|--production|--prod=true|-p\s+production|--environment[= ]prod(uction)?|--env[= ]prod(uction)?)(\s|$)|\bproduction\b/;
+
+export function approvalClass(tool: string, args: unknown): ApprovalClass {
+  if (tool === 'net.domain') return 'net.domain';
+  if (tool.startsWith('mcp__') || DYNAMIC_CLASS.has(tool)) return 'mcp.tool';
+  if (tool === 'delete_file') return 'fs.delete';
+  if (TOOL_CLASS[tool] === 'write') return 'fs.write';
+  if (TOOL_CLASS[tool] === 'read') return 'read';
+  if (tool !== 'run_shell') return 'shell.exec';
+  const command = String((args as { command?: unknown })?.command ?? '');
+  if (DEPLOY.test(command)) return PRODUCTION.test(command) ? 'deploy.production' : 'deploy';
+  if (/\bgit\b[^;&|\n]*\spush\b/.test(command)) return 'git.push';
+  if (/\bgit\b[^;&|\n]*\scommit\b/.test(command)) return 'git.commit';
+  if (NETWORK[2][0].test(command)) return 'dependency.install';
+  for (const [re] of NETWORK) if (re.test(command)) return 'net.domain';
+  return 'shell.exec';
 }
 
 const DESTRUCTIVE: Array<[RegExp, string]> = [
@@ -56,6 +82,7 @@ export function classify(tool: string, args: unknown): { actionClass: ActionClas
   if (tool.startsWith('mcp__')) return { actionClass: 'network', reason: 'MCP tool (external side effects)' };
   if (tool === 'run_shell') {
     const command = String((args as { command?: unknown })?.command ?? '');
+    if (DEPLOY.test(command)) return { actionClass: 'destructive', reason: PRODUCTION.test(command) ? 'production deploy' : 'deploys the app' };
     for (const [re, reason] of DESTRUCTIVE) if (re.test(command)) return { actionClass: 'destructive', reason };
     for (const [re, reason] of NETWORK) if (re.test(command)) return { actionClass: 'network', reason };
     return { actionClass: 'exec', reason: 'sandboxed shell command' };
@@ -89,20 +116,26 @@ export function forbiddenGitPush(command: string): string | null {
 
 export function evaluate(input: { tool: string; args: unknown; profile: PolicyProfile; preapprove?: string[]; sandboxHasNetwork?: boolean; tainted?: boolean }): PolicyDecision {
   const { actionClass } = classify(input.tool, input.args);
+  const cls = approvalClass(input.tool, input.args);
   if (input.tool === 'run_shell') {
     const forbidden = forbiddenGitPush(String((input.args as { command?: unknown })?.command ?? ''));
-    if (forbidden) return { verdict: 'deny', actionClass, reason: forbidden };
+    if (forbidden) return { verdict: 'deny', actionClass, approvalClass: cls, reason: forbidden };
   }
   let { reason } = classify(input.tool, input.args);
   let verdict = MATRIX[input.profile][actionClass];
+  if (cls === 'deploy.production') {
+    if (verdict === 'deny') return { verdict, actionClass, approvalClass: cls, reason: `${reason}; Plan Mode is read-only` };
+    if (input.profile === 'headless') return { verdict: 'deny', actionClass, approvalClass: cls, reason: `${reason}; production deploys always need a person to approve and cannot be preapproved` };
+    return { verdict: 'ask', actionClass, approvalClass: cls, reason: `${reason}; production deploys always need a person to approve` };
+  }
   const pre = new Set(input.preapprove ?? []);
   const highRisk = actionClass === 'network' || actionClass === 'destructive';
   const taintGate = input.tainted === true && highRisk;
   if (verdict === 'ask' && pre.has(`tool:${input.tool}`)) verdict = 'allow';
   if (verdict === 'ask' && !taintGate && DYNAMIC_CLASS.get(input.tool)?.autoAllow) verdict = 'allow';
-  if (verdict === 'ask' && !taintGate && (pre.has(actionClass) || pre.has('all'))) verdict = 'allow';
+  if (verdict === 'ask' && !taintGate && (pre.has(actionClass) || pre.has(cls) || pre.has('all'))) verdict = 'allow';
   if (input.profile === 'plan' && verdict === 'deny' && actionClass !== 'read') reason = `${reason}; Plan Mode is read-only until the user approves the plan (plan.approve)`;
   if (verdict === 'ask' && taintGate) reason = `${reason}; the task has read untrusted tool output, so '${actionClass}' actions need confirmation`;
-  if (verdict === 'ask' && input.profile === 'headless') return { verdict: 'deny', actionClass, reason: `${reason}; headless mode denies '${actionClass}' unless preapproved (--allow ${taintGate ? `tool:${input.tool}` : actionClass})` };
-  return { verdict, actionClass, reason };
+  if (verdict === 'ask' && input.profile === 'headless') return { verdict: 'deny', actionClass, approvalClass: cls, reason: `${reason}; headless mode denies '${actionClass}' unless preapproved (--allow ${taintGate ? `tool:${input.tool}` : actionClass})` };
+  return { verdict, actionClass, approvalClass: cls, reason };
 }

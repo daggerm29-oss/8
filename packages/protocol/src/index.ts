@@ -114,6 +114,7 @@ export const Methods = {
   taskWait: 'task.wait',
   taskTranscript: 'task.transcript',
   approvalRespond: 'agent.approve',
+  approvalBatch: 'agent.approve.batch',
   ledgerQuery: 'ledger.query',
   ledgerDashboard: 'ledger.dashboard',
   ledgerExport: 'ledger.export',

@@ -33,7 +33,7 @@ import { LocalSandbox, SandboxUnavailableError, sandboxStatus } from '../sandbox
 import type { EgressProxy } from '../sandbox/egress.ts';
 import type { DevServers } from '../preview/devserver.ts';
 import type { PreviewBrowser } from '../preview/browser.ts';
-import { evaluate, type PolicyProfile } from '../policy/policy.ts';
+import { approvalClass, evaluate, type ApprovalClass, type PolicyProfile } from '../policy/policy.ts';
 import { prefixedId } from '../util/ids.ts';
 import { globalRedactor } from '../util/redact.ts';
 import { unifiedDiff, type FileDiff } from '../util/diff.ts';
@@ -1102,11 +1102,43 @@ export class TaskRuntime {
   }
 
   /** Approvals for a task (or all pending ones), newest first. */
-  approvalList(task?: string): Array<{ id: string; task: string; tool: string; args: unknown; actionClass: string; status: string; at: string }> {
+  approvalList(task?: string): Array<{ id: string; task: string; tool: string; args: unknown; actionClass: string; approvalClass: ApprovalClass; status: string; at: string }> {
     const rows = this.o.db.all<{ id: string; task: string; tool: string; args_json: string; action_class: string; status: string; at: string }>(
       task ? 'SELECT * FROM approvals WHERE task = ? ORDER BY at DESC' : `SELECT * FROM approvals WHERE status = 'pending' ORDER BY at DESC`, ...(task ? [task] : []),
     );
-    return rows.map((a) => ({ id: a.id, task: a.task, tool: a.tool, args: parseJson(a.args_json, {}), actionClass: a.action_class, status: a.status, at: a.at }));
+    return rows.map((a) => {
+      const args = parseJson(a.args_json, {});
+      return { id: a.id, task: a.task, tool: a.tool, args, actionClass: a.action_class, approvalClass: approvalClass(a.tool, args), status: a.status, at: a.at };
+    });
+  }
+
+  /**
+   * Pending approvals a batch decision applies to (F-ORC-4, §10.5): exactly the given ids, or every pending one matching
+   * `task` and/or `approvalClass`. Production deploys are never batch-approved (they stay a one-at-a-time ask, R1.46).
+   * Selection depends only on stored requests and the user's filter, never on model or prompt text.
+   */
+  approvalBatch(p: { approvalIds?: unknown; task?: unknown; approvalClass?: unknown; approved: boolean }): { selected: Array<{ id: string; task: string; tool: string; approvalClass: ApprovalClass }>; skipped: Array<{ id: string; reason: string }> } {
+    const ids = p.approvalIds;
+    if (ids !== undefined && (!Array.isArray(ids) || !ids.length || ids.some((i) => typeof i !== 'string' || !i))) throw new Error('approvalIds must be a non-empty array of approval ids');
+    if (p.task !== undefined && typeof p.task !== 'string') throw new Error('task must be a task id');
+    if (p.approvalClass !== undefined && typeof p.approvalClass !== 'string') throw new Error('approvalClass must be a string');
+    if (ids === undefined && p.task === undefined && p.approvalClass === undefined) throw new Error('select approvals by approvalIds, task or approvalClass');
+    const pending = this.approvalList().filter((a) => a.status === 'pending');
+    const skipped: Array<{ id: string; reason: string }> = [];
+    let rows = pending;
+    if (ids !== undefined) {
+      const wanted = new Set(ids as string[]);
+      rows = pending.filter((a) => wanted.has(a.id));
+      for (const id of wanted) if (!rows.some((a) => a.id === id)) skipped.push({ id, reason: 'not a pending approval' });
+    }
+    if (p.task !== undefined) rows = rows.filter((a) => a.task === p.task);
+    if (p.approvalClass !== undefined) rows = rows.filter((a) => a.approvalClass === p.approvalClass);
+    const selected: Array<{ id: string; task: string; tool: string; approvalClass: ApprovalClass }> = [];
+    for (const a of rows) {
+      if (p.approved && a.approvalClass === 'deploy.production') skipped.push({ id: a.id, reason: 'production deploys must be approved one at a time' });
+      else selected.push({ id: a.id, task: a.task, tool: a.tool, approvalClass: a.approvalClass });
+    }
+    return { selected, skipped };
   }
 
   /** The user's trust decision for a workspace (SEC-1). Untrusted (null) workspaces always get full isolation. */
@@ -1572,7 +1604,7 @@ export class TaskRuntime {
     const approvalId = prefixedId('appr');
     this.o.db.run(`INSERT INTO approvals (id, task, tool, args_json, action_class, status, at) VALUES (?, ?, ?, ?, ?, 'pending', ?)`, approvalId, t.id, call.name, json(call.args), actionClass, new Date().toISOString());
     this.setStatus(t.id, 'awaiting_approval');
-    this.publish(t.id, t.ws, 'approval.requested', { approvalId, tool: call.name, args: call.args, actionClass }, 'audit');
+    this.publish(t.id, t.ws, 'approval.requested', { approvalId, tool: call.name, args: call.args, actionClass, approvalClass: approvalClass(call.name, call.args) }, 'audit');
     return new Promise((resolve) => {
       const done = (v: boolean) => {
         signal.removeEventListener('abort', onAbort);

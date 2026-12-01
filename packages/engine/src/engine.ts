@@ -259,6 +259,18 @@ export class Engine {
       if (alwaysAllowed) this.bus.publish({ topic: 'policy.changed', ws: 'engine', data: { change: 'mcp_always_allow', subject: `mcp:${alwaysAllowed.server}/${alwaysAllowed.tool}`, by: 'user' }, persist: 'audit' });
       return { ok: true, alwaysAllowed };
     }));
+    peer.handle(Methods.approvalBatch, guard<{ approvalIds?: unknown; task?: unknown; approvalClass?: unknown; approved: boolean }>((p) => {
+      if (typeof p.approved !== 'boolean') throw new Error('approved must be a boolean');
+      const { selected, skipped } = this.runtime.approvalBatch(p);
+      const decided: string[] = [];
+      for (const a of selected) {
+        if (this.net.has(a.id)) this.net.decide(a.id, p.approved ? 'once' : 'deny', 'user:batch');
+        else this.runtime.approve(a.id, p.approved, 'user:batch');
+        decided.push(a.id);
+      }
+      this.bus.publish({ topic: 'approval.batch', ws: 'engine', data: { approved: p.approved, decided, skipped, filter: { approvalIds: p.approvalIds ?? null, task: p.task ?? null, approvalClass: p.approvalClass ?? null }, by: 'user' }, persist: 'audit' });
+      return { decided, skipped };
+    }));
     peer.handle(Methods.ledgerReconcile, guard<{ task?: string; ws?: string; since?: string; tolerancePct?: number }>((p) => this.gateway.reconcile(p)));
     const ledgerFilter = (p: LedgerFilter & { workspacePath?: string }): LedgerFilter => {
       const ws = p.workspacePath ? this.runtime.workspaceFor(this.knownWorkspace(p.workspacePath)).id : p.ws;
