@@ -254,6 +254,7 @@ Context and agent
 Preview and browser
 - [ ] **R1.21 Dev-server detection** (F-PRV-1, FR-20) [§17.2, §17.5] — framework and package-manager detection, TCP health, persisted recipe, HMR passthrough; fixture set of 25 frameworks.
   - Accept [A-local]: `node --test test/devserver-frameworks.test.ts` → on 25 framework fixtures (Next, Vite, Remix, Astro, SvelteKit, Nuxt, Angular, CRA, Gatsby, Express, Fastify, Django, Flask, FastAPI, Rails, Laravel, Spring Boot, Phoenix, Go net/http, Hugo, Jekyll, Eleventy, Storybook, Expo web, Deno Fresh): ≥ 23/25 detected and healthy over TCP; recipe persisted and reused; an edit triggers HMR without a full reload where the framework supports it
+  - Blocked: needs a runner with ruby/php/java/go/elixir/hugo/deno toolchains + package downloads for the live ≥ 23/25 TCP-health run (`HELIX_DEVSERVER_LIVE=1`); A-local parts pass (`node --test test/devserver-frameworks.test.ts` → detection 25/25, recipe persisted to `.helix/env.yaml` and reused, HMR websocket update passes through the forwarder without reload; commit 40e013c)
 - [ ] **R1.22 Multi-tab preview** (F-PRV-2, FR-21) [§17.1, §17.3, §17.4] — multiple tabs and browser sessions, viewport presets, device and media emulation, route-suggesting URL bar.
   - Accept [A-local]: `cd packages/desktop && npx playwright test e2e/preview-tabs.spec.ts` → two tabs on two routes with separate sessions (cookies differ); viewport presets and device/media emulation change `window.innerWidth` and `prefers-color-scheme`; URL bar suggests routes from the domain index
 - [ ] **R1.23 Browser automation tools** (F-PRV-5, FR-23) [§18.5] — navigate, click, fill, select, press, scroll, hover, wait_for, assert, screenshot(region), eval, record/replay, addressed by snapshot refs; stale refs return an error.
@@ -622,7 +623,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | FR-17 | M1 | Partial | RED | R1.29 | Not a shadow git object store (see F-GIT-2) |
 | FR-18 | M1 | Done | RED | R1.9; R1.20; R1.20b | Evidence: `node --test test/policy-config.test.ts` → 4/4 (user/workspace/repo allow/ask/deny per class; deny wins; repo restrict-only) + approvals.test.ts 3/3; commit b6c69aa |
 | FR-19 | M1 | Done | RED | R0.2; R1.7 | Evidence: `node --test test/redteam-containment.test.ts (CI ubuntu-24.04, HELIX_REDTEAM_REQUIRE_BROWSER=1, CI run 43143536991) → 8/8`; commit e803082 (MCP stdio network denied + scoped credentials; agent shell/tools fail closed, R0.2 66ff487) |
-| FR-20 | M1 | Partial | RED | R1.21 | Framework detection limited; no HMR passthrough verification; no persisted recipe |
+| FR-20 | M1 | Partial | RED | R1.21 | Detection 25/25 fixtures, TCP health, persisted/reused `.helix/env.yaml`, HMR websocket passthrough (devserver-frameworks.test.ts 3/3, commit 40e013c); missing: live ≥ 23/25 healthy run on real toolchains and in-browser HMR-without-reload check (R1.21 Blocked) |
 | FR-21 | M1 | Not started | MISS | R1.22 | Multi-tab, sessions, presets, emulation |
 | FR-22 | M1 | Partial | RED | R1.24 | Build errors / dev-overlay detection; source-mapped stacks |
 | FR-23 | M1 | Not started | MISS | R1.23 | All interaction tools |
@@ -674,7 +675,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | F-SBX-3 | M1 | Done | FV | R1.9 | Evidence: node --test test/egress.test.ts test/net-approval.test.ts → 6/6 pass (direct bypass fails, per-tool allowlist, denied host → net.denied + one-click allow/approval); commit 18616d4 |
 | F-SBX-4 | M2 | Partial | RED | R2.9 | MCP path (MCP not sandboxed); memory-dump test; persisted bindings |
 | F-SBX-5 | M1 | Partial | RED | R1.8; R1.8a; R1.8b | M1 limits/lifecycle pass on CI (R1.8, commit e803082); hard overlay quota on local-unshare (R1.8a: `HELIX_DISK_QUOTA=hard node --test test/sandbox-lifecycle.test.ts` → disk 3/3; commit 50bde71); remaining: hard quota on local-container (R1.8b), PERF-9 warm-start benchmark (R1.38), hydrate from deps cache |
-| F-PRV-1 | M1 | Partial | RED | R1.21 | Framework fixture set, persisted recipe |
+| F-PRV-1 | M1 | Partial | RED | R1.21 | Detection 25/25, recipe persisted (commit 40e013c); missing: ≥ 90% live start+TCP health on the 25-framework set (needs toolchain runner) |
 | F-PRV-2 | M1 | Partial | RED | R1.22 | All extras; no roadmap follow-up |
 | F-PRV-3 | M1 | Partial | RED | R1.24 | Source maps, Web Vitals, perf marks, overlay detection, Problems panel |
 | F-PRV-4 | M1 | Partial | RED | R1.25 | Build status, pHash, token-size AC, browser-task suite |
