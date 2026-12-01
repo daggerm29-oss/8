@@ -35,9 +35,9 @@
 ## Current task notes (overwrite when the task changes)
 
 - Branch helix/session-2026-11-10-m1-workbench, draft PR #23 (https://github.com/daggerm29-oss/8/pull/23), kept draft: M1 exit gates are not met. PR #19 (M3) parked, untouched.
-- R1.1–R1.14, R1.16, R1.17 complete except R1.8b (Blocked: needs container runtime). CI at e803082 failed only at the R1.4 packaged crash e2e (`crash.spec.ts` "reopened window reattaches"); investigate before marking ready.
-- Next: R1.15 context metrics is [A-live] (needs HTS-lite R1.39 + Gemini quota): build `evals/context-metrics.ts` and leave unticked with a Blocked line, or continue with R1.18+. Plan review and gate-waiver UIs (`plan-review-panel.tsx`, `gate-waiver-panel.tsx`) are typechecked but have no packaged e2e yet.
-- Embeddings: `HELIX_EMBEDDINGS=local|gemini|off` (default off). Run `pnpm install --frozen-lockfile` on a fresh checkout before tests.
+- 2026-12-01: R1.20b and R1.22 done; R1.21 built, Blocked (live 23/25 run needs ruby/php/java/go/elixir/hugo/deno toolchains; run `HELIX_DEVSERVER_LIVE=1 node --test test/devserver-frameworks.test.ts` on such a runner) and IMPL-ADR-R1.21 (route the `.helix/env.yaml` write through changeset review).
+- Next: R1.22b (added this session): Vite fixture + `e2e/preview-hmr.spec.ts`; per-port origins need an Engine/main-process `p<port>-<wsid>.localhost` mapping in `preview-tabs.cjs` / devserver forwarder. Then R1.23, R1.24.
+- Packaged e2e runs locally after `sudo dnf install -y xorg-x11-server-Xvfb` (Amazon Linux VM). Run `pnpm install --frozen-lockfile` on a fresh checkout before tests.
 
 ## Ideas parking lot (one line each, max 15 — do not implement)
 
