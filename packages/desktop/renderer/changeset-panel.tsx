@@ -13,12 +13,12 @@ function hunkText(hunk: Hunk): string {
   return [`@@ -${hunk.oldStart + 1} +${hunk.newStart + 1} @@`, ...removed, ...added].join("\n");
 }
 
-export function ChangesetPanel({ task, running }: { task: string; running: boolean }) {
-  const review = useRpc<Review>("changeset.hunks", { task }, !running);
+export function ChangesetPanel({ task }: { task: string }) {
+  const review = useRpc<Review>("changeset.hunks", { task }, true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const data = review.data;
-  if (running || !data?.id || !data.hunks.length) return null;
+  if (!data?.id || !data.hunks.length) return null;
   const decide = async (decision: "accept" | "reject", hunk?: string) => {
     setBusy(hunk ?? "all");
     setError("");

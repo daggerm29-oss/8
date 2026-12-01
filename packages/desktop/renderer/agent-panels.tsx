@@ -8,6 +8,7 @@ import { ActivityTree } from './activity-tree';
 import { TraceViewer } from './trace-viewer';
 import { PlanReviewPanel } from './plan-review-panel';
 import { GateWaiverPanel } from './gate-waiver-panel';
+import { ChangesetPanel } from './changeset-panel';
 
 type Message = {
   role: string;
@@ -96,6 +97,7 @@ export function AgentPanel() {
           <PlanReviewPanel key={selected} task={selected} />
         )}
         {selected && <GateWaiverPanel key={"waiver-" + selected} task={selected} />}
+        {selected && <ChangesetPanel key={"changeset-" + selected} task={selected} />}
         {approvals.data
           ?.filter((approval) => approval.status === "pending")
           .map((approval) => (
