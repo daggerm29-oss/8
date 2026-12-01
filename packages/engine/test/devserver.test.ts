@@ -27,7 +27,7 @@ test('detectDevServer: scripts, package manager, framework port defaults and hin
   assert.equal(detectDevServer(app({})), null);
   assert.equal(detectDevServer(app({ 'package.json': '{"scripts":{"build":"x"}}' })), null);
   assert.deepEqual(detectDevServer(app({ 'package.json': '{"scripts":{"dev":"vite"},"devDependencies":{"vite":"5"}}', 'pnpm-lock.yaml': '' })),
-    { command: 'pnpm run dev', port: 5173, framework: 'vite', packageManager: 'pnpm', script: 'dev' });
+    { command: 'pnpm run dev', port: 5173, framework: 'vite', packageManager: 'pnpm', script: 'dev', install: 'pnpm install --frozen-lockfile' });
   const next = detectDevServer(app({ 'package.json': '{"scripts":{"start":"next start"},"dependencies":{"next":"16"}}', 'yarn.lock': '' }))!;
   assert.equal(next.command, 'yarn run start');
   assert.equal(next.port, 3000);

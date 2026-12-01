@@ -1,20 +1,10 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { createServer, type Server, type Socket } from 'node:net';
-import { get as httpGet } from 'node:http';
+import { detectDevServer, persistRecipe, type DevRecipe } from './detect.ts';
 import { LocalSandbox } from '../sandbox/sandbox.ts';
 import type { EgressProxy } from '../sandbox/egress.ts';
 import { prefixedId } from '../util/ids.ts';
 
-export interface DevRecipe {
-  /** Shell command run in the sandbox (workspace root as cwd). */
-  command: string;
-  /** Port the server listens on inside the sandbox. */
-  port: number;
-  framework: string;
-  packageManager: 'npm' | 'pnpm' | 'yarn';
-  script: string;
-}
+export { detectDevServer, detectFramework, persistRecipe, readRecipe, ENV_YAML, type DevRecipe } from './detect.ts';
 
 export interface DevServerInfo {
   url: string;
@@ -24,33 +14,9 @@ export interface DevServerInfo {
   framework: string;
   sandbox: string;
   startedAt: string;
-}
-
-const FRAMEWORK_PORTS: Array<[string, string, number]> = [
-  ['next', 'next', 3000],
-  ['vite', 'vite', 5173],
-  ['astro', 'astro', 4321],
-  ['@sveltejs/kit', 'sveltekit', 5173],
-  ['nuxt', 'nuxt', 3000],
-  ['@remix-run/dev', 'remix', 3000],
-];
-
-/** Deterministic dev-server detection from `package.json` + lockfile (F-PRV-1, §17.2 step 1–2, Node subset). */
-export function detectDevServer(root: string): DevRecipe | null {
-  const pkgPath = join(root, 'package.json');
-  if (!existsSync(pkgPath)) return null;
-  let pkg: { scripts?: Record<string, string>; dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
-  try { pkg = JSON.parse(readFileSync(pkgPath, 'utf8')); } catch { return null; }
-  const scripts = pkg.scripts ?? {};
-  const script = scripts.dev ? 'dev' : scripts.start ? 'start' : null;
-  if (!script) return null;
-  const body = scripts[script];
-  const deps = { ...pkg.dependencies, ...pkg.devDependencies };
-  const fw = FRAMEWORK_PORTS.find(([dep]) => deps[dep] !== undefined);
-  const hinted = /(?:--port[ =]|-p\s+|PORT=)(\d{2,5})/.exec(body);
-  const port = hinted ? Number(hinted[1]) : fw?.[2] ?? 3000;
-  const packageManager = existsSync(join(root, 'pnpm-lock.yaml')) ? 'pnpm' : existsSync(join(root, 'yarn.lock')) ? 'yarn' : 'npm';
-  return { command: `${packageManager} run ${script}`, port, framework: fw?.[1] ?? 'node', packageManager, script };
+  /** True when this start wrote `.helix/env.yaml` (§17.2 step 5). */
+  recipePersisted?: boolean;
+  recipeSource?: 'detected' | 'env.yaml';
 }
 
 interface Running {
@@ -62,11 +28,19 @@ interface Running {
   log: string[];
 }
 
-function probe(url: string): Promise<boolean> {
+/**
+ * TCP health (§17.2 step 4): connect to the in-sandbox port through the sandbox bridge. The connection must open and
+ * stay open briefly (a bridge whose upstream refuses closes immediately).
+ */
+function tcpProbe(sandbox: LocalSandbox, port: number): Promise<boolean> {
   return new Promise((resolve) => {
-    const req = httpGet(url, (res) => { res.resume(); resolve(true); });
-    req.setTimeout(2000, () => req.destroy());
-    req.on('error', () => resolve(false));
+    const sock = sandbox.connectPort(port);
+    let done = false;
+    const finish = (ok: boolean) => { if (done) return; done = true; clearTimeout(timer); sock.destroy(); resolve(ok); };
+    const timer = setTimeout(() => finish(false), 2000);
+    sock.once('connect', () => setTimeout(() => finish(!sock.destroyed && sock.readyState === 'open'), 150));
+    sock.once('error', () => finish(false));
+    sock.once('close', () => finish(false));
   });
 }
 
@@ -77,7 +51,7 @@ function probe(url: string): Promise<boolean> {
 export class DevServers {
   private readonly running = new Map<string, Running>();
   private readonly starting = new Map<string, Promise<DevServerInfo>>();
-  private readonly o: { egress?: EgressProxy; createSandbox?: (root: string) => LocalSandbox; onReady?: (root: string, info: DevServerInfo) => void; onExit?: (root: string, info: DevServerInfo, code: number | null) => void };
+  private readonly o: { egress?: EgressProxy; createSandbox?: (root: string) => LocalSandbox; onReady?: (root: string, info: DevServerInfo) => void; onExit?: (root: string, info: DevServerInfo, code: number | null) => void; persistRecipes?: boolean };
 
   constructor(opts: DevServers['o'] = {}) {
     this.o = opts;
@@ -123,7 +97,7 @@ export class DevServers {
     });
     await new Promise<void>((res, rej) => { server.once('error', rej); server.listen(0, '127.0.0.1', () => res()); });
     const hostPort = (server.address() as { port: number }).port;
-    const info: DevServerInfo = { url: `http://127.0.0.1:${hostPort}/`, hostPort, port: recipe.port, command: recipe.command, framework: recipe.framework, sandbox: sandbox.id, startedAt: new Date().toISOString() };
+    const info: DevServerInfo = { url: `http://127.0.0.1:${hostPort}/`, hostPort, port: recipe.port, command: recipe.command, framework: recipe.framework, sandbox: sandbox.id, startedAt: new Date().toISOString(), recipeSource: recipe.source === 'env.yaml' ? 'env.yaml' : 'detected' };
     const abort = new AbortController();
     const log: string[] = [];
     let exitCode: number | null | undefined;
@@ -135,8 +109,9 @@ export class DevServers {
     const run: Running = { info, sandbox, server, abort, exited, log };
     const deadline = Date.now() + (opts.timeoutMs ?? 90_000);
     while (Date.now() < deadline && exitCode === undefined) {
-      if (await probe(info.url)) {
+      if (await tcpProbe(sandbox, recipe.port)) {
         this.running.set(root, run);
+        if (this.o.persistRecipes !== false && !opts.recipe) { try { info.recipePersisted = persistRecipe(root, recipe); } catch { info.recipePersisted = false; } }
         void exited.then(() => {
           if (this.running.get(root) !== run) return;
           this.teardown(root, run);
@@ -149,7 +124,7 @@ export class DevServers {
     }
     const tail = log.join('').slice(-2000);
     this.teardown(root, run);
-    throw new Error(`dev server '${recipe.command}' ${exitCode !== undefined ? `exited with code ${exitCode}` : 'did not answer HTTP in time'}${tail ? `\n${tail}` : ''}`);
+    throw new Error(`dev server '${recipe.command}' ${exitCode !== undefined ? `exited with code ${exitCode}` : 'did not accept TCP connections in time'}${tail ? `\n${tail}` : ''}`);
   }
 
   private teardown(root: string, run: Running): void {
