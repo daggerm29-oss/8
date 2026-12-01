@@ -26,25 +26,25 @@
     ]
   },
   "crash": {
-    "rendererPid": 17582,
-    "enginePid": 17562,
+    "rendererPid": 5279,
+    "enginePid": 5246,
     "engineAliveAfterKill": true,
     "taskStatusDuringCrash": "running",
-    "reopenedWindowReattachedMs": 849,
+    "reopenedWindowReattachedMs": 539,
     "finalTaskStatus": "done",
     "rendererCrashes": 1
   },
   "engineCrash": {
-    "killedEnginePid": 17562,
-    "restartedEnginePid": 18110,
+    "killedEnginePid": 5246,
+    "restartedEnginePid": 6004,
     "supervisorRestarts": 1,
     "checkpointsBefore": [
-      "ckpt_01m74feexjyn9j5vfdck4rjyz4",
-      "ckpt_01m74feezjkb35jk38nhph1b4v"
+      "ckpt_01m8r9h12m4hzhdt6deatwnyz3",
+      "ckpt_01m8r9h1dj8bnv8wt3128e5wpz"
     ],
     "checkpointsAfter": [
-      "ckpt_01m74feexjyn9j5vfdck4rjyz4",
-      "ckpt_01m74feezjkb35jk38nhph1b4v"
+      "ckpt_01m8r9h12m4hzhdt6deatwnyz3",
+      "ckpt_01m8r9h1dj8bnv8wt3128e5wpz"
     ],
     "editFileCalls": 1,
     "runShellCalls": [
@@ -54,7 +54,7 @@
   },
   "providerRequests": 6,
   "coldStartToConnectedMs": {
-    "value": 2496,
+    "value": 1012,
     "note": "local packaged Electron under Xvfb in the build VM; not PERF-1 reference-hardware certification"
   },
   "events": [

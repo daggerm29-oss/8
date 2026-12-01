@@ -10,6 +10,7 @@ const path = require('node:path');
 
 const { existsSync } = require('node:fs');
 const { RENDERER_CSP, windowWebPreferences, validateIpcRequest } = require('./security.cjs');
+const { createPreviewTabs } = require('./preview-tabs.cjs');
 const resources = app.isPackaged ? process.resourcesPath : path.join(__dirname, 'dist');
 const ENGINE_MAIN = app.isPackaged ? path.join(resources, 'engine/src/main.mjs') : process.env.HELIX_ENGINE_MAIN || path.resolve(__dirname, '../engine/src/main.ts');
 const NODE = app.isPackaged ? path.join(resources, 'runtime', process.platform === 'win32' ? 'node.exe' : 'node') : process.env.HELIX_NODE || 'node';
@@ -29,6 +30,7 @@ let engineUrl = null;
 let engineToken = '';
 let engineStartedAt = null;
 let win = null;
+const previewTabs = createPreviewTabs({ getWindow: () => win, headless: HEADLESS, emit: (event, data) => emit(event, data) });
 let quitting = false;
 let restarts = 0;
 const rendererCrashes = [];
@@ -99,6 +101,13 @@ const handlers = {
     await shell.openExternal(url);
     return { opened: true };
   },
+  'preview.open': (p) => previewTabs.open(p),
+  'preview.navigate': (p) => previewTabs.navigate(p),
+  'preview.emulate': (p) => previewTabs.emulate(p),
+  'preview.focus': (p) => previewTabs.focus(p),
+  'preview.close': (p) => previewTabs.close(p),
+  'preview.bounds': (p) => previewTabs.setBounds(p),
+  'preview.list': () => previewTabs.list(),
 };
 
 /** Hands a fresh MessagePort to the page after each load; every request is validated before dispatch (SEC-13). */
@@ -167,6 +176,7 @@ function onRendererGone(w, details) {
   if (engineUrl) next.loadURL(windowUrl()).catch((err) => emit('window.error', { message: err.message }));
   emit('window.reopened', { engine: engine && engine.pid });
   if (!w.isDestroyed()) w.destroy();
+  previewTabs.reattach();
 }
 
 async function waitConnected() {

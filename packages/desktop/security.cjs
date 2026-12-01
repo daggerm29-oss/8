@@ -56,7 +56,52 @@ const IPC_CHANNELS = Object.freeze({
     if (parsed.username || parsed.password) return 'invalid url credentials';
     return null;
   },
+  'preview.open': (p) => shape(p, { url: previewUrl, contextId: optional(contextId) }),
+  'preview.navigate': (p) => shape(p, { tabId, url: previewUrl }),
+  'preview.emulate': (p) => shape(p, { tabId, viewport: optional(oneOf(VIEWPORT_PRESETS)), device: optional(oneOf(DEVICE_PROFILES)), colorScheme: optional(oneOf(COLOR_SCHEMES)) }),
+  'preview.focus': (p) => shape(p, { tabId }),
+  'preview.close': (p) => shape(p, { tabId }),
+  'preview.bounds': (p) => shape(p, { x: dip, y: dip, width: dip, height: dip, visible: bool }),
+  'preview.list': noPayload,
 });
+
+/** Preview tabs (F-PRV-2, §17.4): viewport presets, device profiles and media emulation the main process applies. */
+const VIEWPORT_PRESETS = Object.freeze({ responsive: null, mobile: { width: 375, height: 812 }, tablet: { width: 768, height: 1024 }, desktop: { width: 1280, height: 800 } });
+const DEVICE_PROFILES = Object.freeze({
+  none: null,
+  'iphone-15': { width: 393, height: 852, deviceScaleFactor: 3, mobile: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' },
+  'pixel-8': { width: 412, height: 915, deviceScaleFactor: 2.625, mobile: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36' },
+  'ipad-air': { width: 820, height: 1180, deviceScaleFactor: 2, mobile: true, userAgent: 'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' },
+});
+const COLOR_SCHEMES = Object.freeze({ system: null, light: 'light', dark: 'dark' });
+
+/** Preview tabs only load loopback development servers (http on 127.0.0.1, localhost or *.localhost). */
+function previewUrl(value) {
+  if (typeof value !== 'string' || value.length > MAX_URL) return 'url must be a string';
+  let parsed;
+  try { parsed = new URL(value); } catch { return 'invalid url'; }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return 'invalid url scheme';
+  if (parsed.username || parsed.password) return 'invalid url credentials';
+  if (!(parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname.endsWith('.localhost'))) return 'preview urls must be loopback';
+  return null;
+}
+const tabId = (v) => (typeof v === 'string' && /^tab-\d{1,9}$/.test(v) ? null : 'invalid tabId');
+const contextId = (v) => (typeof v === 'string' && /^[a-z0-9-]{1,32}$/.test(v) ? null : 'invalid contextId');
+const dip = (v) => (Number.isFinite(v) && v >= 0 && v <= 100_000 ? null : 'invalid bounds');
+const bool = (v) => (typeof v === 'boolean' ? null : 'expected boolean');
+const oneOf = (table) => (v) => (typeof v === 'string' && Object.prototype.hasOwnProperty.call(table, v) ? null : 'unknown option');
+const optional = (check) => Object.assign((v) => (v === undefined ? null : check(v)), { optional: true });
+function shape(payload, fields) {
+  if (!isPlainObject(payload)) return 'payload must be an object';
+  const extra = Object.keys(payload).filter((k) => !Object.prototype.hasOwnProperty.call(fields, k));
+  if (extra.length) return `unexpected fields: ${extra.join(', ')}`;
+  for (const [k, check] of Object.entries(fields)) {
+    if (!(k in payload) && !check.optional) return `${k} is required`;
+    const problem = check(payload[k]);
+    if (problem) return `${k}: ${problem}`;
+  }
+  return null;
+}
 
 function isPlainObject(value) {
   return typeof value === 'object' && value !== null && Object.getPrototypeOf(value) === Object.prototype;
@@ -105,4 +150,4 @@ function cspViolations(header) {
   return problems;
 }
 
-module.exports = { RENDERER_CSP, IPC_CHANNELS, windowWebPreferences, validateIpcRequest, parseCsp, cspViolations };
+module.exports = { RENDERER_CSP, IPC_CHANNELS, VIEWPORT_PRESETS, DEVICE_PROFILES, COLOR_SCHEMES, windowWebPreferences, validateIpcRequest, parseCsp, cspViolations };
