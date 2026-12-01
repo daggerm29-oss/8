@@ -33,7 +33,7 @@ import { LocalSandbox, SandboxUnavailableError, sandboxStatus } from '../sandbox
 import type { EgressProxy } from '../sandbox/egress.ts';
 import type { DevServers } from '../preview/devserver.ts';
 import type { PreviewBrowser } from '../preview/browser.ts';
-import { approvalClass, evaluate, type ApprovalClass, type PolicyProfile } from '../policy/policy.ts';
+import { approvalClass, evaluate, loadPolicyLayers, type PolicyLayers, type ApprovalClass, type PolicyProfile } from '../policy/policy.ts';
 import { prefixedId } from '../util/ids.ts';
 import { globalRedactor } from '../util/redact.ts';
 import { unifiedDiff, type FileDiff } from '../util/diff.ts';
@@ -1433,6 +1433,7 @@ export class TaskRuntime {
 
   private async runTools(t: TaskRow, calls: Array<Extract<Part, { type: 'tool_call' }>>, sandbox: LocalSandbox, signal: AbortSignal, index?: WorkspaceIndex): Promise<void> {
     const preapprove = parseJson<string[]>(t.preapprove_json, []);
+    const rules = this.policyLayersFor(sandbox.root);
     const origin = this.o.db.get<{ step_id: string; ledger_entry: string; cost_usd: number | null }>(
       `SELECT s.id AS step_id, s.ledger_entry, l.cost_usd FROM messages m JOIN steps s ON s.id = m.step LEFT JOIN ledger_entries l ON l.id = s.ledger_entry WHERE m.task = ? AND m.role = 'assistant' ORDER BY m.id DESC LIMIT 1`, t.id,
     );
@@ -1448,7 +1449,7 @@ export class TaskRuntime {
         this.o.db.run('INSERT INTO tool_calls (id, task, step, call_id, tool, args_json, status, checkpoint, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', toolId, t.id, origin?.step_id ?? 'tools', call.id, call.name, json(call.args), 'running', checkpointId, new Date().toISOString());
       });
       this.emitActivity(t.id);
-      const decision = evaluate({ tool: call.name, args: call.args, profile: t.policy_profile, preapprove, sandboxHasNetwork: sandbox.info().network, tainted });
+      const decision = evaluate({ tool: call.name, args: call.args, profile: t.policy_profile, preapprove, sandboxHasNetwork: sandbox.info().network, tainted, rules });
       let allowed = decision.verdict === 'allow';
       if (decision.verdict === 'ask') allowed = await this.ask(t, call, decision.actionClass, signal);
       let denyReason = decision.reason;
@@ -1533,6 +1534,16 @@ export class TaskRuntime {
   }
 
   /** `.helix/hooks.json` (F-AGT-5); an invalid file is reported once per call and treated as no hooks. */
+  /** Per-class policy rules (R1.20b); an invalid rules file fails closed by denying every non-read class. */
+  private policyLayersFor(root: string): PolicyLayers {
+    try {
+      return loadPolicyLayers({ helixHome: this.o.helixHome, workspaceRoot: root, trusted: this.workspaceTrust(root)?.trusted === true });
+    } catch (error) {
+      this.o.logger?.warn('invalid policy rules file; denying all non-read actions', { root, error: (error as Error).message });
+      return { user: { 'fs.write': 'deny', 'fs.delete': 'deny', 'shell.exec': 'deny', 'net.domain': 'deny', 'mcp.tool': 'deny', 'git.commit': 'deny', 'git.push': 'deny', deploy: 'deny', 'deploy.production': 'deny', 'dependency.install': 'deny' } };
+    }
+  }
+
   private hooksFor(root: string): Hook[] {
     try {
       return loadHooks(root);
