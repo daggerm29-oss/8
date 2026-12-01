@@ -96,7 +96,14 @@ test('R1.1: packaged panels work; Monaco saves and reloads actual disk bytes', a
   await test.step('Application preview loads a real sandbox development server', async () => {
     await page.getByRole('button', { name: 'Preview', exact: true }).first().click();
     await page.getByRole('button', { name: 'Start preview', exact: true }).click();
-    await expect(page.frameLocator('#application-preview').getByRole('heading', { name: 'Helix fixture preview' })).toBeVisible({ timeout: 45_000 });
+    await expect.poll(() => app.evaluate(async ({ webContents }) => {
+      for (const wc of webContents.getAllWebContents()) {
+        if (!/^http:\/\/127\.0\.0\.1:\d+\//.test(wc.getURL())) continue;
+        const heading = await wc.executeJavaScript("document.querySelector('h1')?.textContent ?? ''").catch(() => '');
+        if (heading) return heading;
+      }
+      return '';
+    }), { timeout: 45_000 }).toBe('Helix fixture preview');
   });
   await test.step('SCM shows real working tree and stages changed files', async () => {
     await page.getByRole('button', { name: 'Source control', exact: true }).first().click();

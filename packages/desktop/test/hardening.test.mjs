@@ -67,7 +67,7 @@ test('renderer is sandboxed with no Node integration (SEC-13)', () => {
 });
 
 test('IPC allowlist accepts only real channels with valid payloads (SEC-13)', () => {
-  assert.deepEqual(Object.keys(IPC_CHANNELS).sort(), ['app.info', 'engine.connection', 'engine.status', 'shell.openExternal']);
+  assert.deepEqual(Object.keys(IPC_CHANNELS).sort(), ['app.info', 'engine.connection', 'engine.status', 'preview.bounds', 'preview.close', 'preview.emulate', 'preview.focus', 'preview.list', 'preview.navigate', 'preview.open', 'shell.openExternal']);
   for (const channel of ['app.info', 'engine.connection', 'engine.status']) assert.equal(validateIpcRequest({ id: 1, channel }).ok, true, channel);
   assert.equal(validateIpcRequest({ id: 2, channel: 'shell.openExternal', payload: { url: 'https://example.com/docs' } }).ok, true);
   const rejected = (message, pattern) => {
@@ -86,6 +86,15 @@ test('IPC allowlist accepts only real channels with valid payloads (SEC-13)', ()
   rejected({ id: 11, channel: 'engine.status', payload: { x: 1 } }, /payload not accepted/);
   rejected({ id: 12, channel: 'app.info', admin: true }, /unexpected fields/);
   rejected({ id: 13, channel: 7 }, /must be a string/);
+  assert.equal(validateIpcRequest({ id: 14, channel: 'preview.open', payload: { url: 'http://127.0.0.1:4100/a', contextId: 'ctx-2' } }).ok, true);
+  assert.equal(validateIpcRequest({ id: 15, channel: 'preview.emulate', payload: { tabId: 'tab-1', viewport: 'mobile', colorScheme: 'dark' } }).ok, true);
+  rejected({ id: 16, channel: 'preview.open', payload: { url: 'https://example.com/' } }, /must be loopback/);
+  rejected({ id: 17, channel: 'preview.open', payload: { url: 'file:///etc/passwd' } }, /invalid url scheme/);
+  rejected({ id: 18, channel: 'preview.emulate', payload: { tabId: 'tab-1', viewport: 'huge' } }, /unknown option/);
+  rejected({ id: 19, channel: 'preview.emulate', payload: { tabId: '../x' } }, /invalid tabId/);
+  rejected({ id: 20, channel: 'preview.bounds', payload: { x: 0, y: 0, width: -1, height: 1, visible: true } }, /invalid bounds/);
+  rejected({ id: 21, channel: 'preview.navigate', payload: { tabId: 'tab-1', url: 'http://localhost:3000/', extra: 1 } }, /unexpected fields/);
+  rejected({ id: 22, channel: 'preview.open', payload: { url: 'http://localhost/', contextId: '__proto__' } }, /invalid contextId/);
   assert.deepEqual(validateIpcRequest({ channel: 'app.info' }), { ok: false, id: null, error: 'IPC request must have a positive integer id' });
   assert.equal(validateIpcRequest(null).ok, false);
 });
