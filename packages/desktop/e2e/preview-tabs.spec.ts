@@ -22,7 +22,7 @@ const page = (title) => (req, res) => {
   const sid = /sid=([\\w-]+)/.exec(req.headers.cookie || '')?.[1];
   if (!sid) res.setHeader('set-cookie', 'sid=s' + (++next) + '; Path=/');
   res.setHeader('content-type', 'text/html');
-  res.end('<!doctype html><html><head><title>' + title + '</title></head><body><h1>' + title + '</h1></body></html>');
+  res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>' + title + '</title></head><body><h1>' + title + '</h1></body></html>');
 };
 app.get('/', page('Home'));
 app.get('/alpha', page('Alpha'));
