@@ -247,8 +247,9 @@ Context and agent
 - [x] **R1.20 Approval queue completion** (F-ORC-4, FR-18) [§10.5, §25.4] — batch approve/deny; approvable classes for network domain, MCP tool, git push, deploy.
   - Accept [A-local]: `node --test test/approvals.test.ts` → batch approve of 5 pending requests applies to those 5 only; `git_push` and `deploy` classes are approvable (production deploy stays ask, see R1.46); prompt text cannot change any decision
   - Evidence: `cd packages/engine && node --test test/approvals.test.ts` → 3/3 pass (7 interactive tasks with injected goals all pend; `agent.approve.batch` of 5 ids decides exactly those 5, the other 2 stay pending; `git.push`/`deploy` pend and approve; `deploy.production` stays ask under every preapproval, is skipped by batch approve and approves one-at-a-time; injected prompt/arg text leaves every verdict unchanged); policy regressions core/mcp-safety/git/net-approval/ui/compaction 21/21; commit a42354a; artifact evals/results/r1-20-approvals-2026-12-01.log
-- [ ] **R1.20b Per-class policy configuration** (F-ORC-4, FR-18) [§10.5, §25.4] — user/workspace policy rules set `allow|ask|deny` per approval class (`fs.write`, `shell.exec`, `net.domain`, `mcp.tool`, `git.push`, `deploy`, …) on top of the profile matrix; deny wins at the same level; repo-provided rules can only add restrictions.
+- [x] **R1.20b Per-class policy configuration** (F-ORC-4, FR-18) [§10.5, §25.4] — user/workspace policy rules set `allow|ask|deny` per approval class (`fs.write`, `shell.exec`, `net.domain`, `mcp.tool`, `git.push`, `deploy`, …) on top of the profile matrix; deny wins at the same level; repo-provided rules can only add restrictions.
   - Accept [A-local]: `node --test test/policy-config.test.ts` → a user rule `fs.write: ask` makes `edit_file` ask in interactive mode; `git.push: deny` denies a push that was preapproved; a repo rule `shell.exec: allow` cannot loosen an `ask`; prompt text cannot change any decision
+  - Evidence: `cd packages/engine && node --test test/policy-config.test.ts` → 4/4 pass (fs.write ask → edit_file asks; git.push deny beats git.push/all/tool preapprovals; repo shell.exec allow keeps ask; injected prompt text changes nothing); approvals/net-approval/mcp-safety 7/7; tsc clean; commit b6c69aa
 
 Preview and browser
 - [ ] **R1.21 Dev-server detection** (F-PRV-1, FR-20) [§17.2, §17.5] — framework and package-manager detection, TCP health, persisted recipe, HMR passthrough; fixture set of 25 frameworks.
@@ -619,7 +620,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | FR-15 | M1 (Explore), M3 (general) | Not started | DEF(M3) | M1 T6; M3 General subagents + DAG | General subagents not on `main` |
 | FR-16 | M3 | Not started | DEF(M3) | M3 Write leases + worktrees; R3.3 | Not on `main`; two open defects |
 | FR-17 | M1 | Partial | RED | R1.29 | Not a shadow git object store (see F-GIT-2) |
-| FR-18 | M1 | Partial | RED | R1.9; R1.20; R1.20b | Approvable classes file write/command/network domain/MCP tool/git push/deploy done (R1.20 evidence: approvals.test.ts 3/3, commit a42354a); per-class configuration can only relax (preapprove), no user ask/deny rules per class (R1.20b) |
+| FR-18 | M1 | Done | RED | R1.9; R1.20; R1.20b | Evidence: `node --test test/policy-config.test.ts` → 4/4 (user/workspace/repo allow/ask/deny per class; deny wins; repo restrict-only) + approvals.test.ts 3/3; commit b6c69aa |
 | FR-19 | M1 | Done | RED | R0.2; R1.7 | Evidence: `node --test test/redteam-containment.test.ts (CI ubuntu-24.04, HELIX_REDTEAM_REQUIRE_BROWSER=1, CI run 43143536991) → 8/8`; commit e803082 (MCP stdio network denied + scoped credentials; agent shell/tools fail closed, R0.2 66ff487) |
 | FR-20 | M1 | Partial | RED | R1.21 | Framework detection limited; no HMR passthrough verification; no persisted recipe |
 | FR-21 | M1 | Not started | MISS | R1.22 | Multi-tab, sessions, presets, emulation |
@@ -666,7 +667,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | F-ORC-1 | M1 (Explore), M3 (others) | Partial | RED | M1 T6; R3.1 | 4 named subagent types; none scheduled by name |
 | F-ORC-2 | M3 | Not started | DEF(M3) | M3 General subagents + DAG | Not on `main` |
 | F-ORC-3 | M3 | Not started | DEF(M3) | M3 Write leases + worktrees; R3.3 | Not on `main`; defects open |
-| F-ORC-4 | M1 | Partial | RED | R1.20; R1.20b | Batch approval + engine-enforced, prompt-proof decisions done (R1.20 evidence: approvals.test.ts 3/3, commit a42354a); no configurable auto/ask/deny policy per action class (R1.20b) |
+| F-ORC-4 | M1 | Done | RED | R1.20; R1.20b | Evidence: `node --test test/policy-config.test.ts` → 4/4 (configurable allow/ask/deny per action class, engine-enforced, prompt-proof) + approvals.test.ts 3/3 (batch approval); commit b6c69aa |
 | F-ORC-5 | M3 (local/cloud), M4 (issue triggers) | Not started | DEF(M3) | M3 workers; M3 Schedules and triggers; R3.5; R4.2 | All |
 | F-SBX-1 | M0 (local), M3 (cloud) | Partial | RED | R0.1; R0.2; M3 Cloud sandbox provider | M0 part: Evidence: `local-container`, `local-unshare` and `local-os` (bwrap) pass the conformance suite, fail closed otherwise (R0.1 commit 81b44e1; R0.2: `HELIX_SANDBOX_BACKENDS=local-container,local-unshare,local-os node --test test/sandbox-conformance.test.ts` → 24/24, commit 66ff487); still missing: Seatbelt run on macOS (A-host, R1.37), gVisor on a host with runsc; M3: cloud backends |
 | F-SBX-2 | M1 | Partial | RED | R1.7 | Host-home canary unreadable from all 8 tools (Evidence: `node --test test/redteam-containment.test.ts (CI ubuntu-24.04, HELIX_REDTEAM_REQUIRE_BROWSER=1, CI run 43143536991) → 8/8`; commit e803082); remaining: non-allowlisted hosts unreachable from every tool (per-tool egress R1.9) and full §15.5 red-team suite (R1.40) |
@@ -757,5 +758,5 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | PERF-12 | M1 | Not started | NI | R1.38; G1.4 | No benchmark; blocker: No fixture |
 | PERF-13 | M1 | Partial | NI | R1.3; R1.38; G1.4 | Local packaged Electron engine→panel event-stream latency p95 = 34 ms ≤ 50 ms across 128 samples (`cd packages/desktop && npx playwright test e2e/monitor.spec.ts` → 1/1; commit 6cfeda8; artifact `evals/results/r1-3-packaged-monitor-2026-11-11.json`); reference-hardware benchmark and ±10% CI regression gate remain R1.38/G1.4 |
 
-Totals: **154 IDs**: Done 30, Partial 77, Not started 47. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
+Totals: **154 IDs**: Done 32, Partial 75, Not started 47. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
 
