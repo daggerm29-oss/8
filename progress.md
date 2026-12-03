@@ -36,7 +36,10 @@
 
 - Branch helix/session-2026-11-10-m1-workbench, draft PR #23 (https://github.com/daggerm29-oss/8/pull/23), kept draft: M1 exit gates are not met. PR #19 (M3) parked, untouched.
 - 2026-12-01: R1.20b and R1.22 done; R1.21 built, Blocked (live 23/25 run needs ruby/php/java/go/elixir/hugo/deno toolchains; run `HELIX_DEVSERVER_LIVE=1 node --test test/devserver-frameworks.test.ts` on such a runner) and IMPL-ADR-R1.21 (route the `.helix/env.yaml` write through changeset review).
-- 2026-12-03: R1.22b done (F-PRV-2 Done): per-port `p<port>-<wsid>.localhost` origins (v4+v6 loopback forwarder), CDP HMR observer in `preview-tabs.cjs`, Vite p95 23 ms. Fixed pre-existing desktop check-i18n failure. Next: R1.23, then R1.24.
+- 2026-12-03: R1.22b done (F-PRV-2 Done).
+- R1.23 built (38c8c34). Its Accept test `test/browser-automation.test.ts` skips on the v0 VM (no private /proc for Chrome) but PASSED on CI run 47062261499 at 38c8c34 (ok 12, not skipped). Still unticked: next session either ticks it with that CI run as evidence or reruns it on a host with Chrome. Fixed regression ccc9eca: policy.json with only `models` was parsed as rules and failed closed (roles.test).
+- R1.24 IN PROGRESS. Done: `packages/engine/src/preview/telemetry.ts` TelemetryCollector (source-mapped stacks, perf marks, Web Vitals, Vite + Next overlay probe, Problems wiring in browser.ts / problems). Verified by hand on real Vite and Next 16 apps (exception→Problems 74 ms, file:line mapped to app/page.tsx:6). RESUME HERE: (1) confirm Next build-error overlay (`const broken = ;`) yields a `build` error event — last probe printed `build ok`, check the overlay DOM selector in telemetry.ts; (2) write `packages/engine/test/telemetry.test.ts` for the Accept line, reusing `test/helpers/telemetry-probe.wip.ts` (manual probe; needs google-chrome); (3) run it, tick, evidence. Accept likely runs only on CI here (same Chrome limit as R1.23).
+- `GEMINI_KEY` is the Vercel env name now; code reads `GEMINI_API` (not changed; Actions secret still needed).
 - Packaged e2e runs locally after `sudo dnf install -y xorg-x11-server-Xvfb` (Amazon Linux VM). Run `pnpm install --frozen-lockfile` on a fresh checkout before tests.
 
 ## Ideas parking lot (one line each, max 15 — do not implement)
@@ -70,5 +73,5 @@
 
 ## Last session (overwrite each session, max 5 lines)
 
-- 2026-11-12 (continued PR #23): R1.16 plan review (`plan.get/update/approve`, approval-gated execution task, review panel) and R1.17 gates (confirmation, `gate.waive`, audited minimal retry diffs). Requirements Done 29 of 154.
-- Full engine suite at 244909a: 211 pass, 20 fail, all sandbox-conformance/lifecycle: 12 local-container/cgroup (no delegated cgroup v2) and 8 `local-os` (backend unavailable on this host). Nothing else failed. PR stays draft.
+- 2026-12-03 (PR #23): R1.23 built + CI-verified (unticked, see notes); fixed policy.json `models`-only fail-closed regression (ccc9eca); R1.24 telemetry collector built and hand-verified on Vite/Next, Accept test not yet written. No boxes ticked: M1 stays 59% (50/85).
+- Full engine suite not run this session (session ended on token limit). PR stays draft. Safe to merge: no.

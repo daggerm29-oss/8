@@ -257,6 +257,8 @@ export class TelemetryCollector {
       this.url = f.url;
       this.resolver.reset();
       this.exceptions.length = 0;
+      // A reloaded page that still fails re-renders its overlay, and the fresh probe reports it again.
+      this.buildErrors.clear();
       this.marks.length = 0;
       for (const k of Object.keys(this.vitals)) delete (this.vitals as Record<string, unknown>)[k];
       this.emit();
