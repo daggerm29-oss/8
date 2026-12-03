@@ -629,6 +629,7 @@ export class TaskRuntime {
 
   /** Closes out the `task` span with the outcome and totals the §26.1 viewer shows (tokens, cost, steps). */
   private finishTaskSpan(id: string, span: Span): void {
+    this.exposedRegistries.delete(id);
     this.stepSpans.delete(id);
     const row = this.o.db.get<TaskRow>('SELECT * FROM tasks WHERE id = ?', id);
     if (!row) return;
@@ -672,6 +673,7 @@ export class TaskRuntime {
   }
 
   /** Tool name of an approval (for "always allow"). */
+  private readonly exposedRegistries = new Map<string, ToolRegistry>();
   private readonly approvalViews = new Map<string, import('../mcp/workspaces.ts').ToolView>();
   persistToolApproval(id: string) {
     const view = this.approvalViews.get(id), tool = this.approvalTool(id);
@@ -1314,6 +1316,7 @@ export class TaskRuntime {
     this.publish(t.id, t.ws, 'agent.step.started', { stepId, agent: 'primary', index: t.step_count, kind: 'model' });
     const activated = activatedTools(messages.flatMap((m) => m.parts.filter((p): p is Extract<Part, { type: 'tool_result' }> => p.type === 'tool_result' && p.name === TOOL_SEARCH).map((p) => p.content)));
     const registry = (await this.toolView(root))?.registry ?? this.o.tools;
+    this.exposedRegistries.set(t.id, registry);
     const tools = registry.specs((name) => (t.policy_profile === 'plan' ? PLAN_TOOLS.includes(name) : name !== 'submit_plan' && (!registry.isDeferred(name) || activated.has(name))));
     const system = systemPrompt(root, this.gateSummary(root, t.verify_command), t.policy_profile, context);
     const compaction = await this.maybeCompact(t, messages, system, tools, stepId, signal);
@@ -1475,6 +1478,9 @@ export class TaskRuntime {
       this.emitActivity(t.id);
       const gitFindings = call.name === 'run_shell' ? gitRepoFindings(sandbox.root, String((call.args as { command?: unknown })?.command ?? ''), 'agent') : undefined;
       const view = await this.toolView(sandbox.root);
+      if (view?.classes && (call.name.startsWith('mcp') || call.name === TOOL_SEARCH) && this.exposedRegistries.get(t.id) !== view.registry) {
+        throw new Error('Workspace MCP configuration changed since discovery; a new model turn is required');
+      }
       const decision = evaluate({ classes: view?.classes, tool: call.name, args: call.args, profile: t.policy_profile, preapprove, sandboxHasNetwork: sandbox.info().network, tainted, rules, gitFindings });
       let allowed = decision.verdict === 'allow';
       if (decision.verdict === 'ask') allowed = await this.ask(t, call, decision.actionClass, signal, view);
@@ -1683,7 +1689,7 @@ export class TaskRuntime {
       };
       const onAbort = () => {
         this.approvalViews.delete(approvalId);
-    this.approvals.delete(approvalId);
+        this.approvals.delete(approvalId);
         this.o.db.run("UPDATE approvals SET status = 'expired' WHERE id = ? AND status = 'pending'", approvalId);
         resolve(false);
       };
