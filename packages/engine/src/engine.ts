@@ -31,6 +31,7 @@ import {
 } from './workspace/scm.ts';
 import { ReplayAdapter, exportBundle, type SessionBundle } from './replay/bundle.ts';
 import { builtinTools } from './tools/builtin.ts';
+import { WorkspaceMcp } from './mcp/workspaces.ts';
 import { McpManager, type McpServerConfig, type McpServerStatus } from './mcp/manager.ts';
 import { TaskRuntime } from './agent/runtime.ts';
 import type { PlanEdit } from './agent/plan-review.ts';
@@ -126,6 +127,7 @@ export class Engine {
   private readonly embedder?: Embedder;
   readonly blobs: BlobStore;
   readonly mcp: McpManager;
+  private readonly workspaceMcp: WorkspaceMcp;
   /** Allowlisting HTTP/CONNECT proxy shared by every sandbox (F-SBX-3). */
   readonly egress: EgressProxy;
   readonly net: NetPolicy;
@@ -195,10 +197,18 @@ export class Engine {
       },
     });
     const tools = builtinTools();
-    this.mcp = new McpManager({ home: this.home, registry: tools, logger: this.logger, config: opts.mcpServers, toolSearchThreshold: opts.mcpToolSearchThreshold, egress: this.egress, audit: (topic, data) => this.bus.publish({ topic, ws: 'engine', data, persist: 'audit' }) });
+    const mcpOptions = { home: this.home, logger: this.logger, toolSearchThreshold: opts.mcpToolSearchThreshold, egress: this.egress, audit: (topic: string, data: Record<string, unknown>) => this.bus.publish({ topic, ws: 'engine', data, persist: 'audit' }) };
+    this.mcp = new McpManager({ ...mcpOptions, registry: tools, config: opts.mcpServers });
+    this.workspaceMcp = new WorkspaceMcp(mcpOptions, builtinTools);
     this.mcpReady = opts.mcp === false ? Promise.resolve([]) : this.mcp.start();
     this.embedder = opts.embedder ?? embedderFromEnv(env);
     this.runtime = new TaskRuntime({ db: this.db, bus: this.bus, gateway: this.gateway, ledger: this.ledger, tools, tracer: this.tracer, engineId: this.id, blobs: this.blobs, logger: this.logger, egress: this.egress, devServers: this.devServers, browser: this.browser, taskRetryScale: opts.taskRetryScale, helixHome: this.home, replay: this.replay, indexing: opts.indexing, embedder: this.embedder, compaction: compactionFrom(env, opts.compaction),
+      toolView: async (root, trusted) => {
+        if (!opts.mcpServers && opts.mcp !== false) return this.workspaceMcp.forRoot(root, trusted);
+        await this.mcpReady;
+        return {registry: tools, manager: this.mcp, current: () => true};
+      },
+      invalidateTools: root => this.workspaceMcp.invalidate(root),
       depGate: env.HELIX_DEP_GATE === 'off' ? undefined : new DepGate({ osvUrl: env.HELIX_OSV_URL, npmRegistryUrl: env.HELIX_NPM_REGISTRY_URL, pypiUrl: env.HELIX_PYPI_URL }) });
 
     const now = new Date().toISOString();
@@ -273,7 +283,7 @@ export class Engine {
       let alwaysAllowed: { server: string; tool: string } | null = null;
       if (p.approved && p.always) {
         const tool = this.runtime.approvalTool(p.approvalId);
-        alwaysAllowed = tool ? this.mcp.alwaysAllow(tool) : null;
+        alwaysAllowed = this.runtime.persistToolApproval(p.approvalId);
         if (!alwaysAllowed) throw new Error(`'always allow' is only supported for MCP tools (got ${tool ?? 'unknown approval'})`);
       }
       this.runtime.approve(p.approvalId, p.approved);
@@ -780,6 +790,7 @@ export class Engine {
     this.stopReaper?.();
     await this.runtime.shutdown();
     await this.mcpReady.catch(() => []);
+    await this.workspaceMcp.close();
     await this.mcp.close();
     for (const s of this.terminals.values()) s.destroy();
     this.terminals.clear();
