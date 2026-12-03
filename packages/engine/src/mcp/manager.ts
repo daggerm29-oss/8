@@ -8,6 +8,7 @@ import { McpStdioClient, type McpCallResult, type McpToolInfo } from './client.t
 import { McpHttpClient } from './http.ts';
 import type { EgressProxy } from '../sandbox/egress.ts';
 
+import { registrationsFor, type Registration } from './scopes.ts';
 import { ManagedMcp } from './lifecycle.ts';
 
 type McpClient = McpStdioClient | McpHttpClient;
@@ -137,6 +138,7 @@ export function formatResult(r: McpCallResult): string {
 }
 
 export class McpManager {
+  private registrations = new Map<string, Registration>();
   private readonly clients = new Map<string, ManagedMcp>();
   private readonly status = new Map<string, McpServerStatus>();
   private readonly configs = new Map<string, McpServerConfig>();
@@ -163,7 +165,8 @@ export class McpManager {
     try {
       const parsed = readMcpConfigFile(this.o.home);
       if (this.o.toolSearchThreshold === undefined && typeof parsed.toolSearchThreshold === 'number') this.toolSearchThreshold = parsed.toolSearchThreshold;
-      return parsed.servers ?? parsed.mcpServers ?? {};
+      this.registrations = registrationsFor(this.o.home);
+      return Object.fromEntries([...this.registrations].map(([name, r]) => [name, r.config]));
     } catch (e) {
       this.o.logger?.warn('invalid mcp.json', { error: (e as Error).message });
       return {};
@@ -201,6 +204,7 @@ export class McpManager {
     for (const s of this.status.values()) {
       const t = s.tools.find((x) => x.exposedAs === exposedAs);
       if (!t) continue;
+      this.assertUserEditable(s.name);
       t.alwaysAllow = true;
       registerToolClass(exposedAs, t.actionClass, `MCP tool ${s.name}/${t.name} (always allowed)`, { autoAllow: true });
       const c = this.configs.get(s.name);
@@ -226,6 +230,11 @@ export class McpManager {
     const servers = (file[key] ??= {});
     mutate(servers);
     writeMcpConfigFile(this.o.home, file);
+  }
+
+  private assertUserEditable(name: string) {
+    const scope = this.registrations.get(name)?.scope;
+    if (scope && scope !== 'user') throw new Error(`Cannot modify ${scope}-managed MCP registration`);
   }
 
   private describe(name: string, c: McpServerConfig): Record<string, unknown> {
@@ -259,6 +268,7 @@ export class McpManager {
 
   /** Remove a server (user action): disconnect it, drop its tools and config, and audit `mcp.server_removed`. */
   async removeServer(name: string): Promise<{ removed: true; tools: number }> {
+    this.assertUserEditable(name);
     const status = this.status.get(name);
     if (!status) throw new Error(`unknown MCP server '${name}'`);
     const cfg = this.configs.get(name) ?? {};
@@ -272,6 +282,7 @@ export class McpManager {
 
   /** Change a server's trust (user action). Tool classes depend on trust, so the server reconnects; audited as `mcp.trust_changed`. */
   async setTrust(name: string, trust: 'trusted' | 'untrusted'): Promise<McpServerStatus> {
+    this.assertUserEditable(name);
     if (trust !== 'trusted' && trust !== 'untrusted') throw new Error("trust must be 'trusted' or 'untrusted'");
     const cfg = this.configs.get(name);
     if (!cfg) throw new Error(`unknown MCP server '${name}'`);
