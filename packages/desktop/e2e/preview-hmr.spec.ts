@@ -155,6 +155,7 @@ test('R1.22b: Vite HMR edits visible <= 1 s after the dev server reports the reb
 
   await test.step('a second forwarded port gets a distinct origin; cookies stay separate in the same browser context', async () => {
     await openWorkspace(nodeRepo, 'server.js');
+    if (!(await panel.isVisible())) await page.getByRole('button', { name: 'Preview', exact: true }).first().click();
     await panel.getByRole('button', { name: 'Start preview', exact: true }).click();
     const second = panel.getByText(/^http:\/\/p3000-ws-[a-z0-9-]+\.localhost:\d+\/$/);
     await expect(second).toBeVisible({ timeout: 90_000 });
