@@ -158,4 +158,7 @@ export const MIGRATIONS: string[] = [
     INSERT INTO term_fts(rowid, command, output) VALUES (NEW.id, NEW.command, NEW.output);
   END;
   `,
+  /* v14: R1.29 shadow git checkpoints (F-GIT-2, §20.3): the shadow.git commit holding the step's pre-images. */ `
+  ALTER TABLE checkpoints ADD COLUMN shadow_commit TEXT;
+  `,
 ];

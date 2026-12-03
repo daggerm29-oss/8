@@ -40,6 +40,7 @@ import { globalRedactor } from '../util/redact.ts';
 import { unifiedDiff, type FileDiff } from '../util/diff.ts';
 
 import { gitCommit } from '../workspace/git.ts';
+import { ShadowGit, type ShadowFile } from '../workspace/shadow-git.ts';
 import { Changeset, hostChangesetFs, type ChangesetStatus, type Hunk } from '../workspace/changeset.ts';
 import { taskActivity } from './activity.ts';
 import { applyPlanEdit, approvedPlanPrompt, type PlanEdit } from './plan-review.ts';
@@ -166,6 +167,8 @@ function systemPrompt(root: string, verify: string | null, profile: PolicyProfil
 export class TaskRuntime {
   private readonly o: RuntimeOptions;
   private readonly running = new Map<string, { controller: AbortController; done: Promise<void> }>();
+  private readonly shadows = new Map<string, ShadowGit>();
+  private readonly shadowPending = new Map<string, ShadowFile[]>();
   private readonly approvals = new Map<string, (approved: boolean) => void>();
   /** Latest `agent.step` span of each running task: the parent of the tool calls that step requested (§26.1). */
   private readonly stepSpans = new Map<string, SpanContext>();
@@ -1201,31 +1204,29 @@ export class TaskRuntime {
     const r = this.row(task);
     if (this.running.has(task)) throw new Error(`task ${task} is running; cancel it before restoring`);
     const root = this.wsPath(r.ws);
-    const all = this.o.db.all<{ id: string; files_json: string }>('SELECT id, files_json FROM checkpoints WHERE task = ? ORDER BY rowid', task);
+    const all = this.o.db.all<{ id: string; files_json: string; shadow_commit: string | null }>('SELECT id, files_json, shadow_commit FROM checkpoints WHERE task = ? ORDER BY rowid', task);
     const from = target ? all.findIndex((c) => c.id === target) : 0;
     if (from < 0) throw new Error(`unknown checkpoint ${target}`);
     type Ref = Parameters<BlobStore['getText']>[0] | null;
-    const preimage = new Map<string, Ref>();
-    for (const c of all.slice(from)) for (const f of parseJson<Array<{ path: string; before: Ref }>>(c.files_json, [])) if (!preimage.has(f.path)) preimage.set(f.path, f.before);
-    const restored: string[] = [];
-    const deleted: string[] = [];
+    const preimage = new Map<string, { ref: Ref; shadow: string | null }>();
+    for (const c of all.slice(from)) for (const f of parseJson<Array<{ path: string; before: Ref }>>(c.files_json, [])) if (!preimage.has(f.path)) preimage.set(f.path, { ref: f.before, shadow: c.shadow_commit });
+    const byCommit = new Map<string, string[]>();
+    for (const [path, p] of preimage) if (p.ref !== null && p.shadow) byCommit.set(p.shadow, [...(byCommit.get(p.shadow) ?? []), path]);
+    let fromShadow = new Map<string, Buffer>();
+    const shadow = byCommit.size ? this.shadowFor(r.ws) : null;
+    if (shadow) {
+      try { fromShadow = shadow.read([...byCommit].map(([commit, paths]) => ({ commit, paths }))); } catch (e) { this.o.logger?.warn('shadow read failed; using blob pre-images', { task, error: (e as Error).message }); }
+    }
+    const contents = new Map<string, Buffer | null>();
     const saved: Array<{ path: string; before: unknown }> = [];
-    for (const [path, ref] of preimage) {
+    for (const [path, { ref }] of preimage) {
       const abs = join(root, path);
       if (!abs.startsWith(root + '/')) continue;
       const current = existsSync(abs) ? readFileSync(abs, 'utf8') : null;
       saved.push({ path, before: current === null ? null : this.o.blobs ? this.o.blobs.put(current, { kind: 'checkpoint', id: task }) : current });
-      if (ref === null) {
-        if (current !== null) { rmSync(abs, { force: true }); deleted.push(path); }
-        continue;
-      }
-      const content = this.o.blobs ? this.o.blobs.getText(ref) : String(ref);
-      mkdirSync(dirname(abs), { recursive: true });
-      const tmp = `${abs}.helix-restore-${process.pid}`;
-      writeFileSync(tmp, content);
-      renameSync(tmp, abs);
-      restored.push(path);
+      contents.set(path, ref === null ? null : fromShadow.get(path) ?? Buffer.from(this.o.blobs ? this.o.blobs.getText(ref) : String(ref)));
     }
+    const { restored, deleted } = ShadowGit.apply(root, contents);
     const restoreId = prefixedId('rst');
     this.o.db.run('INSERT INTO checkpoint_restores (id, task, target, files_json, at) VALUES (?, ?, ?, ?, ?)', restoreId, task, all[from]?.id ?? '', json(saved), new Date().toISOString());
     this.publish(task, r.ws, 'checkpoint.restored', { restoreId, target: all[from]?.id ?? null, restored, deleted }, 'audit');
@@ -1529,6 +1530,7 @@ export class TaskRuntime {
         return res;
       }, undefined, this.stepSpans.get(t.id)));
       const durationMs = Math.round(performance.now() - started);
+      this.shadowCommit(t, checkpointId);
       this.o.db.run('UPDATE tool_calls SET status = ?, summary = ?, result_tokens = ?, duration_ms = ? WHERE id = ?',
         signal.aborted ? 'cancelled' : allowed ? (out.isError ? 'error' : 'ok') : 'denied', out.summary ?? null, Math.ceil(out.content.length / 4), durationMs, toolId);
       if (signal.aborted) return;
@@ -1608,7 +1610,36 @@ export class TaskRuntime {
     const ref = previous === null ? null : this.o.blobs ? this.o.blobs.put(previous, { kind: 'checkpoint', id: t.id }) : previous;
     files.push({ path, before: ref });
     this.o.db.run('UPDATE checkpoints SET files_json = ? WHERE id = ?', json(files), checkpointId);
+    if (previous !== null) {
+      const pending = this.shadowPending.get(checkpointId) ?? [];
+      pending.push({ path, content: previous });
+      this.shadowPending.set(checkpointId, pending);
+    }
     this.emitActivity(t.id);
+  }
+
+  private shadowFor(ws: string): ShadowGit | null {
+    if (!this.o.helixHome) return null;
+    let s = this.shadows.get(ws);
+    if (!s) { s = new ShadowGit(join(this.o.helixHome, 'workspaces', ws, 'shadow.git'), this.wsPath(ws)); this.shadows.set(ws, s); }
+    return s;
+  }
+
+  /** One shadow git commit per step that wrote files (F-GIT-2, §20.3); blobs stay as the fallback store. */
+  private shadowCommit(t: TaskRow, checkpointId: string): void {
+    const pending = this.shadowPending.get(checkpointId) ?? [];
+    this.shadowPending.delete(checkpointId);
+    const row = this.o.db.get<{ files_json: string; step: string | null }>('SELECT files_json, step FROM checkpoints WHERE id = ?', checkpointId);
+    if (!row || row.files_json === '[]') return;
+    const shadow = this.shadowFor(t.ws);
+    if (!shadow) return;
+    try {
+      const prev = this.o.db.all<{ shadow_commit: string }>('SELECT shadow_commit FROM checkpoints WHERE task = ? AND shadow_commit IS NOT NULL ORDER BY rowid', t.id);
+      const sha = shadow.commit(pending, { task: t.id, seq: prev.length, checkpoint: checkpointId, step: row.step }, prev.at(-1)?.shadow_commit);
+      this.o.db.run('UPDATE checkpoints SET shadow_commit = ? WHERE id = ?', sha, checkpointId);
+    } catch (e) {
+      this.o.logger?.warn('shadow checkpoint failed; blob pre-images remain', { task: t.id, checkpoint: checkpointId, error: (e as Error).message });
+    }
   }
 
   private ask(t: TaskRow, call: Extract<Part, { type: 'tool_call' }>, actionClass: string, signal: AbortSignal): Promise<boolean> {
