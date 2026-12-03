@@ -17,6 +17,7 @@ import { json, parseJson } from '../storage/db.ts';
 import type { BlobStore } from '../storage/blobs.ts';
 import type { EventBus } from '../events/bus.ts';
 import { BudgetExceededError, type GatewayCall, type GatewayResult, type ModelGateway } from '../models/gateway.ts';
+import { matchOperation } from '../tools/deterministic.ts';
 import type { Embedder } from '../index/embedders.ts';
 import type { Ledger, ModelRole } from '../models/ledger.ts';
 import { MODEL_ROLES, assertUsable, loadRoleLayers, refString, resolveRoles, type ModelRef, type ResolvedRoles, type RolesInput } from '../models/roles.ts';
@@ -1380,6 +1381,8 @@ export class TaskRuntime {
     const agent = prefixedId('explore');
     this.o.db.run("INSERT INTO agents (id, task, kind, model_role, state, parent, parent_call, started_at) VALUES (?, ?, 'explore', 'explorer', 'running', 'primary', ?, ?)", agent, t.id, parentCall ?? null, new Date().toISOString());
     this.publish(t.id, t.ws, 'agent.subagent', { agent, parent: 'primary', kind: 'explore', question: question.slice(0, 300), tools: tools.map((s) => s.name) });
+    const op = matchOperation(question);
+    if (op) this.publish(t.id, t.ws, 'policy.deterministic_first', { agent, via: 'explore', operation: op.id, useInstead: op.tools, request: question.slice(0, 300) }, 'log');
     let state = 'done';
     try {
       for (let step = 0; step < EXPLORE_MAX_STEPS; step++) {

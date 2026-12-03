@@ -17,6 +17,7 @@ async function retrieve<T>(ctx: Pick<ToolContext, 'trace'>, retriever: string, q
 
 /** Index-backed read tools (F-IDX-1/F-IDX-4). They return nothing useful if the task has no index. */
 export const findSymbol: Tool = {
+  llm: 'none',
   spec: {
     name: 'find_symbol',
     description: 'Find where a function, class, method, type, or constant is defined (from the code index). Faster and more precise than text search for identifiers. Returns path:line, kind, and signature; also lists files that import the defining file.',
@@ -37,6 +38,7 @@ export const findSymbol: Tool = {
 };
 
 export const codeSearch: Tool = {
+  llm: 'none',
   spec: {
     name: 'code_search',
     description: 'Ranked semantic-ish code search over the index (BM25 + vector + symbol + path + graph neighborhood, fused and reranked when ambiguous). Use natural language or identifiers, e.g. "where are discounts applied". Returns the best matching code slices with line numbers and why each matched, then type signatures and caller call sites for the top results (why: expand:*).',
@@ -57,6 +59,7 @@ export const codeSearch: Tool = {
 };
 
 export const domainMap: Tool = {
+  llm: 'none',
   spec: {
     name: 'domain_map',
     description: 'List the app domain from the code index: HTTP routes (method, path, handler), database tables (with columns), and environment/config keys (names only), each with file:line. Use to find the handler for an endpoint, where a table is defined, or which env vars the app reads.',
@@ -76,6 +79,7 @@ export const domainMap: Tool = {
 };
 
 export const impactTool: Tool = {
+  llm: 'none',
   spec: {
     name: 'impact',
     description: 'Impact analysis from the code graph: given a symbol name or a file path, lists call sites (transitively, with depth), importing files, and tests that cover them. Use before changing a function signature or behavior to find everything that may break.',
@@ -106,6 +110,7 @@ export const impactTool: Tool = {
 };
 
 export const structuralSearchTool: Tool = {
+  llm: 'none',
   spec: {
     name: 'structural_search',
     description: 'AST-pattern search over indexed files (ast-grep style). Matches code structure, not text, so comments, strings and look-alikes are ignored. Pattern is code with metavariables ($A one node, $$$ARGS many), or the shorthand call(fetch, _). Example: call(fetch, _) or $A.then($B). Returns path:line and captured nodes.',
@@ -126,6 +131,7 @@ export const structuralSearchTool: Tool = {
 };
 
 export const graphQueryTool: Tool = {
+  llm: 'none',
   spec: {
     name: 'graph_query',
     description: 'Deterministic code-graph query. op: definitions | references | callers | callees (target = symbol name), dependents (reverse import closure of a file), importers (files importing a file or module specifier), tests (tests covering a symbol or file). Use for exact sets, e.g. callers of X, tests covering F, files importing M.',

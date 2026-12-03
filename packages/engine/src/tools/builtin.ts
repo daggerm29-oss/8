@@ -12,6 +12,7 @@ import { loadSkills, skillBody } from '../agent/skills.ts';
 
 
 const readFile: Tool = {
+  llm: 'none',
   spec: {
     name: 'read_file',
     description: 'Read a UTF-8 text file in the workspace. Returns numbered lines. Use startLine/endLine (1-based, inclusive) for large files.',
@@ -31,6 +32,7 @@ const readFile: Tool = {
 };
 
 const listDir: Tool = {
+  llm: 'none',
   spec: {
     name: 'list_dir',
     description: 'List files and directories (skips node_modules, .git, build output). Directories end with /.',
@@ -44,6 +46,7 @@ const listDir: Tool = {
 };
 
 const search: Tool = {
+  llm: 'none',
   spec: {
     name: 'search',
     description: 'Exact (fixed-string) search across workspace files. Returns path:line:text matches.',
@@ -83,6 +86,7 @@ async function writeWithCheckpoint(sandbox: LocalSandbox, abs: string, content: 
 }
 
 const createFile: Tool = {
+  llm: 'none',
   spec: {
     name: 'create_file',
     description: 'Create a new file with the full content. Fails if the path already exists (use edit_file or write_file).',
@@ -99,6 +103,7 @@ const createFile: Tool = {
 };
 
 const deleteFile: Tool = {
+  llm: 'none',
   spec: {
     name: 'delete_file',
     description: 'Delete a file. The deletion is part of the task changeset and can be rejected by the user.',
@@ -117,6 +122,7 @@ const deleteFile: Tool = {
 };
 
 const renameFile: Tool = {
+  llm: 'none',
   spec: {
     name: 'rename_file',
     description: 'Rename or move a file. Fails if the destination exists.',
@@ -138,6 +144,7 @@ const renameFile: Tool = {
 };
 
 const writeFile: Tool = {
+  llm: 'none',
   spec: {
     name: 'write_file',
     description: 'Create or overwrite a file with the full content. Prefer edit_file for small changes to existing files.',
@@ -151,6 +158,7 @@ const writeFile: Tool = {
 };
 
 const editFile: Tool = {
+  llm: 'none',
   spec: {
     name: 'edit_file',
     description: 'Replace an exact string in a file. old_string must match exactly once unless replace_all is true. Include enough context to be unique.',
@@ -171,6 +179,7 @@ const editFile: Tool = {
 };
 
 const runShell: Tool = {
+  llm: 'none',
   spec: {
     name: 'run_shell',
     description: 'Run a bash command in the workspace sandbox (network only to allowlisted hosts such as registry.npmjs.org, via the Helix proxy). Returns exit code, stdout, and stderr. Use it to run tests.',
@@ -189,6 +198,7 @@ const runShell: Tool = {
 
 /** Dev server start (F-PRV-1, §17.2). The server keeps running after the call; its URL is on the host loopback. */
 const startDevServerTool: Tool = {
+  llm: 'none',
   spec: {
     name: 'start_dev_server',
     description: 'Start the workspace web dev server (package.json "dev" or "start" script) in the sandbox, or reuse the running one. Returns its preview URL once it answers HTTP. Install dependencies first with run_shell.',
@@ -214,6 +224,7 @@ function formatConsole(entries: PreviewCapture['console']): string {
 
 /** Browser tools, minimal (F-PRV-5, §18.5): headless Chrome against the running dev server. */
 const previewScreenshot: Tool = {
+  llm: 'none',
   spec: {
     name: 'preview_screenshot',
     description: 'Load a page of the running dev server in a headless browser and take a screenshot. Returns the PNG path, page title, visible text excerpt and console errors. Start the server with start_dev_server first.',
@@ -235,6 +246,7 @@ const previewScreenshot: Tool = {
 };
 
 const previewSnapshot: Tool = {
+  llm: 'none',
   spec: {
     name: 'preview_snapshot',
     description: 'Environment Snapshot of a dev-server page: pruned accessibility tree with stable refs (@e…), console errors (deduplicated), and failed/slow network requests. Repeat calls on the same page return only what changed (added/removed/changed refs); pass full: true for the whole tree. Cheaper than a screenshot for checking UI state.',
@@ -264,6 +276,7 @@ function formatAction(r: ActionResult): string {
 
 /** Automation tools (F-PRV-5, §18.5): act on refs from the latest snapshot; stale refs fail with STALE_REF and a fresh snapshot. */
 const previewAction: Tool = {
+  llm: 'none',
   spec: {
     name: 'preview_action',
     description: 'Interact with the current dev-server page by snapshot ref (@e…): navigate {url: path}, click/hover {ref}, fill {ref, value}, select {ref, value}, press {key, ref?}, scroll {ref?|dy}, wait_for {condition: {ref,state:"visible|hidden|enabled"} | {text} | {networkIdleMs} | {url: regex} | {hmr: true}, timeoutMs?}, assert {kind: visible|text|count|status|no_console_errors|a11y, target?, expected?}, screenshot {region?: {ref}|{x,y,w,h}}, record_start, record_stop (returns steps and a Playwright test), replay {steps}. Interactions return the snapshot diff after the action. A ref that is gone returns STALE_REF with a fresh snapshot.',
@@ -293,6 +306,7 @@ const previewAction: Tool = {
 
 /** `eval` is policy-gated (`browser.eval`, default ask; §18.5). */
 const previewEval: Tool = {
+  llm: 'none',
   spec: {
     name: 'preview_eval',
     description: 'Evaluate a JavaScript expression in the current dev-server page and return its JSON value. Needs approval (browser.eval); prefer preview_action and preview_snapshot.',
@@ -310,6 +324,7 @@ const previewEval: Tool = {
 };
 
 const previewConsole: Tool = {
+  llm: 'none',
   spec: {
     name: 'preview_console',
     description: 'Load a page of the running dev server in a headless browser and return its console messages and uncaught exceptions. Start the server with start_dev_server first.',
@@ -330,6 +345,7 @@ const previewConsole: Tool = {
 
 /** Explore subagent (F-ORC-1, §10.2): a read-only sub-loop that answers a codebase question with a short summary. */
 const exploreTool: Tool = {
+  llm: 'routed',
   spec: {
     name: 'explore',
     description: 'Delegate a codebase question to a read-only explore subagent (find_symbol, code_search, read_file). Returns a short summary with path:line evidence. Use it for open-ended "where/how is X done" questions to keep your own context small.',
@@ -350,6 +366,7 @@ const exploreTool: Tool = {
 
 /** Test generation (F-TST-2, §9.6): keep a proposed test only if it passes and a mutation smoke check kills it. */
 const proposeTest: Tool = {
+  llm: 'none',
   spec: {
     name: 'propose_test',
     description: 'Propose a new unit test for a changed or uncovered symbol. Helix runs it in a scratch copy: it must pass on the current code and fail when an operator or return value in the target is flipped (mutation smoke check). Only then is the test file written. Returns the verdict and mutant results.',
@@ -392,6 +409,7 @@ const proposeTest: Tool = {
 
 /** Skills (F-AGT-5, §9.7): the context lists only name + description; the body loads here. */
 const useSkill: Tool = {
+  llm: 'none',
   spec: {
     name: 'use_skill',
     description: 'Load the full instructions of a workspace skill listed under "Skills" in your context (skills/<name>/SKILL.md). Returns its body and any helper scripts.',
@@ -406,6 +424,7 @@ const useSkill: Tool = {
 
 /** Plan Mode output (F-AGT-2, §9.4). Only offered under the `plan` profile. */
 export const submitPlan: Tool = {
+  llm: 'none',
   spec: {
     name: 'submit_plan',
     description: 'Submit the final implementation plan (Plan Mode). Call exactly once when the plan is complete. Cite concrete files found with find_symbol/code_search/read_file.',

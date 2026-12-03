@@ -64,6 +64,8 @@ export interface ToolOutput {
 
 export interface Tool {
   spec: ToolSpec;
+  /** LLM use (§29.2 operation catalog): every built-in declares it; MCP tools leave it unset. */
+  llm?: 'none' | 'small' | 'routed';
   run(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutput>;
 }
 
@@ -132,6 +134,10 @@ export class ToolRegistry {
 
   has(name: string): boolean {
     return this.tools.has(name);
+  }
+
+  llmOf(name: string): Tool['llm'] {
+    return this.tools.get(name)?.llm;
   }
 
   async run(name: string, args: unknown, ctx: ToolContext): Promise<ToolOutput> {
