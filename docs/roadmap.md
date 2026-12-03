@@ -281,8 +281,9 @@ Terminal and Git
 - [x] **R1.28 Source control completion** (F-GIT-1, FR-28) [§20.1, §20.2] — hunk staging, AI commit message, branches, stash, rebase-assist, PR creation from the workbench and CLI using the user's git credentials.
   - Accept [A-local]: `node --test test/git.test.ts test/scm.test.ts` → stage one hunk of two; AI commit message generated from the staged diff (fake model); create/switch branch; stash and pop; rebase-assist resolves a fixture conflict; `git.createPr` against a local fake GitHub API creates a PR with title and body
   - Evidence: `node --test test/git.test.ts test/scm.test.ts` → 7/7 pass (hunk 0 of 2 staged, Tier-S draft from staged diff only, branch create/switch, stash+pop incl. untracked, rebase conflict resolved via merger suggestion then continue, PR #7 POSTed with title/body using `git credential fill` token, audited); commit cde9f24
-- [ ] **R1.29 Shadow git checkpoints** (F-GIT-2, FR-17, PERF-11) [§20.3] — shadow git object store per step; create ≤ 200 ms, restore ≤ 1 s for 1k files.
+- [x] **R1.29 Shadow git checkpoints** (F-GIT-2, FR-17, PERF-11) [§20.3] — shadow git object store per step; create ≤ 200 ms, restore ≤ 1 s for 1k files.
   - Accept [A-local]: `node --test test/shadow-git.test.ts` → each step writes a commit to a shadow git object store outside the user repo; on 1k files create p95 ≤ 200 ms and restore p95 ≤ 1 s; user repo history untouched
+  - Evidence: `node --test test/shadow-git.test.ts` → pass 2/2 (1000 files: create p95 62.3 ms, restore p95 65.8 ms; per-step shadow.git commits; user history untouched; also ok 239/240 on CI run 47084960025); commit 208a3a8
 - [ ] **R1.30 Git safeguards completion** (F-GIT-5, SEC-7, FR-29) [§20.6] — history-rewrite, protected-branch, large-deletion, `reset --hard`, and remote-branch-deletion guards; secret scan before commit and push; same rules for agents and CLI.
   - Accept [A-local]: `node --test test/git-safeguards.test.ts` → force-push, push to protected branch, `reset --hard`, remote branch delete, history rewrite, and deleting > 50 files each need approval for agents and CLI; a staged fake AWS key blocks commit and push with the finding
 
@@ -630,7 +631,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | FR-14 | M1 | Done | FV | M0 tools; M1 parsers | Evidence: `node --test test/sandbox.test.ts test/m1.test.ts` → 16/16 pass, sandbox command execution/live stdout/stderr streaming, structured diagnostics and retry feedback, rollback; commit 222a759 |
 | FR-15 | M1 (Explore), M3 (general) | Not started | DEF(M3) | M1 T6; M3 General subagents + DAG | General subagents not on `main` |
 | FR-16 | M3 | Not started | DEF(M3) | M3 Write leases + worktrees; R3.3 | Not on `main`; two open defects |
-| FR-17 | M1 | Partial | RED | R1.29 | Not a shadow git object store (see F-GIT-2) |
+| FR-17 | M1 | Done | RED | R1.29 | Evidence: `node --test test/shadow-git.test.ts` → pass 2/2 (each writing agent step commits to shadow.git and restores from it); commit 208a3a8 |
 | FR-18 | M1 | Done | RED | R1.9; R1.20; R1.20b | Evidence: `node --test test/policy-config.test.ts` → 4/4 (user/workspace/repo allow/ask/deny per class; deny wins; repo restrict-only) + approvals.test.ts 3/3; commit b6c69aa |
 | FR-19 | M1 | Done | RED | R0.2; R1.7 | Evidence: `node --test test/redteam-containment.test.ts (CI ubuntu-24.04, HELIX_REDTEAM_REQUIRE_BROWSER=1, CI run 43143536991) → 8/8`; commit e803082 (MCP stdio network denied + scoped credentials; agent shell/tools fail closed, R0.2 66ff487) |
 | FR-20 | M1 | Partial | RED | R1.21 | Detection 25/25 fixtures, TCP health, persisted/reused `.helix/env.yaml`, HMR websocket passthrough (devserver-frameworks.test.ts 3/3, commit 40e013c); missing: live ≥ 23/25 healthy run on real toolchains and in-browser HMR-without-reload check (R1.21 Blocked) |
@@ -693,7 +694,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | F-TRM-1 | M1 | Done | RED | R1.27 | Evidence: `cd packages/engine && node --test test/terminal-history.test.ts test/workbench-fs.test.ts` → 4/4 pass on local-unshare: agent + user terminals are separate real PTYs (shell state isolated), 7 commands stored with exit codes 0/1/7/0/2/0 + cwd + output tail, FTS search by text/failed/kind survives DB reopen; agent cannot type into user terminals, user only Ctrl-C/take-over on agent ones; `terminal.history` RPC returns PTY (Ctrl-C → 130) and terminal.run commands; commit d4ce8b9 |
 | F-TRM-2 | M1 | Done | RED | R1.26 | Evidence: `cd packages/engine && node --test test/parsers-corpus.test.ts` → pass 3/3; corpus 32/32 = 100% diagnostics (file, line, severity, message, code where emitted) across 18 real outputs from 12 tools (tsc, eslint, pytest, jest, vitest, go, cargo human+json, mypy, webpack, vite, next, docker); generic fallback + validated Tier-S tail extraction; commit ff389bb; artifact packages/engine/test/fixtures/parsers/ |
 | F-GIT-1 | M1 | Partial | RED | R1.28 | Side-by-side/inline Monaco diff in the SCM panel (hunks, AI message, branches, stash done: scm.test 7/7, commit cde9f24) |
-| F-GIT-2 | M1 | Partial | RED | R1.29 | Not a git object store; perf AC unmeasured |
+| F-GIT-2 | M1 | Done | RED | R1.29 | Evidence: `node --test test/shadow-git.test.ts` → pass 2/2 (shadow.git outside user .git; 1k-file restore p95 65.8 ms ≤ 1 s; user history untouched); commit 208a3a8 |
 | F-GIT-3 | M3 | Not started | DEF(M3) | M3 Write leases + worktrees | Not on `main` |
 | F-GIT-4 | M4 | Not started | MISS | R4.1 | PR creation |
 | F-GIT-5 | M1 | Partial | RED | R1.30 | Large-deletion guard, history-rewrite guard, pre-commit secret scan |
@@ -765,9 +766,9 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | PERF-8 | M1 (import-graph Impact Report; plan §12 M1 exit), M2 (re-met on full graph) | Not started | NI | R1.38; G1.4; R2.2 | No benchmark; blocker: No fixture |
 | PERF-9 | M1 | Not started | NI | R1.8; R1.38; G1.4 | No benchmark; blocker: No suspend/resume |
 | PERF-10 | M1 | Partial | NI | R1.25; R1.38; G1.4 | Reference-hardware p95 (R1.38/G1.4); v0 VM p95 84 ms over 25 generations (snapshot-budget.test; 8459f23) |
-| PERF-11 | M1 | Not started | NI | R1.29; R1.38; G1.4 | No benchmark; blocker: No fixture |
+| PERF-11 | M1 | Partial | NI | R1.29; R1.38; G1.4 | R1.29 part: Evidence: `node --test test/shadow-git.test.ts` → create p95 62.3 ms / restore p95 65.8 ms (1k files, dev VM); commit 208a3a8. Remaining: reference-hardware run (R1.38, G1.4) |
 | PERF-12 | M1 | Not started | NI | R1.38; G1.4 | No benchmark; blocker: No fixture |
 | PERF-13 | M1 | Partial | NI | R1.3; R1.38; G1.4 | Local packaged Electron engine→panel event-stream latency p95 = 34 ms ≤ 50 ms across 128 samples (`cd packages/desktop && npx playwright test e2e/monitor.spec.ts` → 1/1; commit 6cfeda8; artifact `evals/results/r1-3-packaged-monitor-2026-11-11.json`); reference-hardware benchmark and ±10% CI regression gate remain R1.38/G1.4 |
 
-Totals: **154 IDs**: Done 40, Partial 70, Not started 44. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
+Totals: **154 IDs**: Done 42, Partial 69, Not started 43. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
 
