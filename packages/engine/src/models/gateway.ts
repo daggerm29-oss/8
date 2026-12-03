@@ -18,10 +18,14 @@ import { attributeRequest, costOf, type Ledger, type ModelRole, type ReconcileRe
 
 export class BudgetExceededError extends Error {
   readonly reason: string;
-  constructor(reason: string) {
+  readonly scope?: string;
+  readonly budgetId?: string;
+  constructor(reason: string, detail: { scope?: string; budgetId?: string } = {}) {
     super(reason);
     this.name = 'BudgetExceededError';
     this.reason = reason;
+    this.scope = detail.scope;
+    this.budgetId = detail.budgetId;
   }
 }
 
@@ -190,7 +194,7 @@ export class ModelGateway {
     const estInput = estimateTokens(req);
     const estOutput = Math.min(req.maxOutputTokens ?? 4096, 4096);
     const decision = this.ledger.check({ task: c.task, ws: c.ws, estimateUsd: costOf(manifest?.pricing, { inputTokens: estInput, cachedInputTokens: 0, outputTokens: estOutput }), estimateTokens: estInput + estOutput });
-    if (decision.decision === 'deny') throw new BudgetExceededError(decision.reason ?? 'budget exceeded');
+    if (decision.decision === 'deny') throw new BudgetExceededError(decision.reason ?? 'budget exceeded', { scope: decision.scope, budgetId: decision.budgetId });
 
     const key = `${c.provider}:${c.model}`;
     const breaker = this.breaker(key);

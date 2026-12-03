@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { LedgerTotals, ModelManifest, ModelRequest, Usage } from '@helix/protocol';
 import type { Db } from '../storage/db.ts';
 import type { EventBus } from '../events/bus.ts';
@@ -23,9 +25,9 @@ export interface LedgerEntryInput {
   toolTokens?: Record<string, number>;
 }
 
-export interface BudgetSpec {
-  scope: 'task' | 'day';
-  scopeId: string;
+export type BudgetScope = 'task' | 'session' | 'day' | 'org';
+
+export interface BudgetLimits {
   softUsd?: number | null;
   hardUsd?: number | null;
   softTokens?: number | null;
@@ -33,12 +35,45 @@ export interface BudgetSpec {
   actionOnHard?: 'pause' | 'deny';
 }
 
+export interface BudgetSpec extends BudgetLimits {
+  scope: BudgetScope;
+  scopeId: string;
+}
+
+/** Org budget from org policy (`$HELIX_HOME/policy.json` → `budgets.org`). Applies to the calendar month (UTC). */
+export interface OrgBudgetPolicy extends BudgetLimits {
+  id: string;
+}
+
 export interface BudgetDecision {
   decision: 'allow' | 'deny';
   reason?: string;
   budgetId?: string;
+  scope?: BudgetScope;
   spentUsd: number;
   spentTokens: number;
+}
+
+/** Reads `budgets.org` from org policy (`$HELIX_HOME/policy.json`), the same file that carries the org model policy. */
+export function loadOrgBudgetPolicy(home: string | undefined): OrgBudgetPolicy | undefined {
+  if (!home) return undefined;
+  const file = join(home, 'policy.json');
+  if (!existsSync(file)) return undefined;
+  const org = (JSON.parse(readFileSync(file, 'utf8')) as { budgets?: { org?: OrgBudgetPolicy } }).budgets?.org;
+  if (!org) return undefined;
+  if (typeof org.id !== 'string' || !org.id) throw new Error('policy.json budgets.org.id must be a non-empty string');
+  for (const k of ['softUsd', 'hardUsd', 'softTokens', 'hardTokens'] as const) {
+    if (org[k] != null && (typeof org[k] !== 'number' || org[k]! < 0)) throw new Error(`policy.json budgets.org.${k} must be a non-negative number`);
+  }
+  return org;
+}
+
+/** A user tried to set or change a budget that org policy owns (FR-32: org budgets cannot be raised by a user). */
+export class OrgBudgetLockedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'OrgBudgetLockedError';
+  }
 }
 
 /** Cost in USD from manifest pricing (§29.6). `null` when the model has no verified price. */
@@ -122,10 +157,21 @@ const maxDelta = (a: TokenTotals & { costUsd: number | null }, b: TokenTotals & 
 export class Ledger {
   private readonly db: Db;
   private readonly bus?: EventBus;
+  /** This Engine process's session; every row it records is attributed to it (session budgets). */
+  readonly sessionId: string;
+  private orgId?: string;
 
-  constructor(db: Db, bus?: EventBus) {
+  constructor(db: Db, bus?: EventBus, opts: { sessionId?: string; orgPolicy?: OrgBudgetPolicy } = {}) {
     this.db = db;
     this.bus = bus;
+    this.sessionId = opts.sessionId ?? prefixedId('ses');
+    if (opts.orgPolicy) this.applyOrgPolicy(opts.orgPolicy);
+  }
+
+  /** Installs (or replaces) the org budget from org policy. The only path that may write an `org` budget. */
+  applyOrgPolicy(p: OrgBudgetPolicy): string {
+    this.orgId = p.id;
+    return this.writeBudget({ ...p, scope: 'org', scopeId: p.id }, 'org_policy');
   }
 
   record(e: LedgerEntryInput, pricing: ModelManifest['pricing'] | undefined): { id: string; costUsd: number | null } {
@@ -134,12 +180,12 @@ export class Ledger {
     const at = new Date().toISOString();
     this.db.run(
       `INSERT INTO ledger_entries (id, at, ws, task, agent, step, role, provider, model, router_reason, input_tokens, cached_input_tokens, cache_write_tokens,
-        output_tokens, reasoning_tokens, cost_usd, latency_ms, status, usage_source, provider_usage_json, provider_response_id, context_breakdown_json, tool_tokens_json, error)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        output_tokens, reasoning_tokens, cost_usd, latency_ms, status, usage_source, provider_usage_json, provider_response_id, context_breakdown_json, tool_tokens_json, error, session)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id, at, e.ws ?? null, e.task ?? null, e.agent ?? null, e.step ?? null, e.role, e.provider, e.model, e.routerReason ?? null,
       e.usage.inputTokens, e.usage.cachedInputTokens, e.usage.cacheWriteTokens, e.usage.outputTokens, e.usage.reasoningTokens,
       costUsd, Math.round(e.latencyMs), e.status, e.usage.source, e.usage.raw ? JSON.stringify(e.usage.raw) : null, e.providerResponseId ?? null,
-      e.contextBreakdown ? JSON.stringify(e.contextBreakdown) : null, e.toolTokens ? JSON.stringify(e.toolTokens) : null, e.error ?? null,
+      e.contextBreakdown ? JSON.stringify(e.contextBreakdown) : null, e.toolTokens ? JSON.stringify(e.toolTokens) : null, e.error ?? null, this.sessionId,
     );
     if (e.ws) {
       this.bus?.publish({
@@ -150,12 +196,16 @@ export class Ledger {
     return { id, costUsd };
   }
 
-  totals(filter: { task?: string; ws?: string; since?: string } = {}): LedgerTotals {
+  totals(filter: { task?: string; ws?: string; since?: string; session?: string } = {}): LedgerTotals {
     const where: string[] = [];
     const params: string[] = [];
     if (filter.task) {
       where.push('task = ?');
       params.push(filter.task);
+    }
+    if (filter.session) {
+      where.push('session = ?');
+      params.push(filter.session);
     }
     if (filter.ws) {
       where.push('ws = ?');
@@ -251,38 +301,63 @@ export class Ledger {
     return { rows: rows.length, providerReportedRows, estimatedRows, unpricedRows, missingAttribution, groups: list, totals, tolerancePct, ok };
   }
 
+  /**
+   * User/workspace budget write (task, session, day). `org` budgets come only from org policy
+   * (`applyOrgPolicy`); a user write to the org scope is rejected so it can never be raised.
+   */
   setBudget(spec: BudgetSpec): string {
+    if (spec.scope === 'org') {
+      const current = this.getBudget('org', spec.scopeId);
+      throw new OrgBudgetLockedError(`org budget ${spec.scopeId} is set by org policy${current?.hardUsd != null ? ` (hard $${current.hardUsd})` : ''} and cannot be changed by a user`);
+    }
+    return this.writeBudget(spec, 'user');
+  }
+
+  private writeBudget(spec: BudgetSpec, source: 'user' | 'org_policy'): string {
     const existing = this.db.get<{ id: string }>('SELECT id FROM budgets WHERE scope = ? AND scope_id = ?', spec.scope, spec.scopeId);
     const id = existing?.id ?? prefixedId('bud');
     this.db.run(
-      `INSERT INTO budgets (id, scope, scope_id, soft_usd, hard_usd, soft_tokens, hard_tokens, action_on_hard) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO budgets (id, scope, scope_id, soft_usd, hard_usd, soft_tokens, hard_tokens, action_on_hard, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(scope, scope_id) DO UPDATE SET soft_usd = excluded.soft_usd, hard_usd = excluded.hard_usd, soft_tokens = excluded.soft_tokens,
-         hard_tokens = excluded.hard_tokens, action_on_hard = excluded.action_on_hard`,
-      id, spec.scope, spec.scopeId, spec.softUsd ?? null, spec.hardUsd ?? null, spec.softTokens ?? null, spec.hardTokens ?? null, spec.actionOnHard ?? 'pause',
+         hard_tokens = excluded.hard_tokens, action_on_hard = excluded.action_on_hard, source = excluded.source`,
+      id, spec.scope, spec.scopeId, spec.softUsd ?? null, spec.hardUsd ?? null, spec.softTokens ?? null, spec.hardTokens ?? null, spec.actionOnHard ?? 'pause', source,
     );
     return id;
   }
 
-  getBudget(scope: BudgetSpec['scope'], scopeId: string): (BudgetSpec & { id: string }) | undefined {
-    const row = this.db.get<{ id: string; soft_usd: number | null; hard_usd: number | null; soft_tokens: number | null; hard_tokens: number | null; action_on_hard: 'pause' | 'deny' }>(
+  getBudget(scope: BudgetScope, scopeId: string): (BudgetSpec & { id: string; source: string }) | undefined {
+    const row = this.db.get<{ id: string; soft_usd: number | null; hard_usd: number | null; soft_tokens: number | null; hard_tokens: number | null; action_on_hard: 'pause' | 'deny'; source: string }>(
       'SELECT * FROM budgets WHERE scope = ? AND scope_id = ?', scope, scopeId,
     );
     if (!row) return undefined;
-    return { id: row.id, scope, scopeId, softUsd: row.soft_usd, hardUsd: row.hard_usd, softTokens: row.soft_tokens, hardTokens: row.hard_tokens, actionOnHard: row.action_on_hard };
+    return { id: row.id, scope, scopeId, softUsd: row.soft_usd, hardUsd: row.hard_usd, softTokens: row.soft_tokens, hardTokens: row.hard_tokens, actionOnHard: row.action_on_hard, source: row.source };
   }
 
-  /** Pre-call check (§29.6): deny when spent + estimate would exceed a hard limit. Emits soft-threshold events once. */
+  /** Budget events recorded so far (soft_threshold, hard_block), oldest first. */
+  budgetEvents(budgetId?: string): Array<{ budget: string; kind: string; data: Record<string, unknown> }> {
+    const rows = budgetId
+      ? this.db.all<{ budget: string; kind: string; data_json: string }>('SELECT budget, kind, data_json FROM budget_events WHERE budget = ? ORDER BY at, rowid', budgetId)
+      : this.db.all<{ budget: string; kind: string; data_json: string }>('SELECT budget, kind, data_json FROM budget_events ORDER BY at, rowid');
+    return rows.map((r) => ({ budget: r.budget, kind: r.kind, data: JSON.parse(r.data_json) }));
+  }
+
+  /**
+   * Pre-call check (§29.6) across task, session, day and org scopes: deny when spent + estimate would
+   * exceed a hard limit (the runtime pauses the task and asks). Emits each soft-threshold event once.
+   */
   check(ctx: { task?: string; ws?: string; estimateUsd: number | null; estimateTokens: number }): BudgetDecision {
-    const scopes: Array<{ budget: (BudgetSpec & { id: string }) | undefined; totals: LedgerTotals; label: string }> = [];
-    if (ctx.task) scopes.push({ budget: this.getBudget('task', ctx.task), totals: this.totals({ task: ctx.task }), label: `task ${ctx.task}` });
+    const scopes: Array<{ scope: BudgetScope; budget: (BudgetSpec & { id: string }) | undefined; totals: LedgerTotals; label: string }> = [];
+    if (ctx.task) scopes.push({ scope: 'task', budget: this.getBudget('task', ctx.task), totals: this.totals({ task: ctx.task }), label: `task ${ctx.task}` });
+    scopes.push({ scope: 'session', budget: this.getBudget('session', this.sessionId), totals: this.totals({ session: this.sessionId }), label: `session ${this.sessionId}` });
     const day = today();
-    scopes.push({ budget: this.getBudget('day', day), totals: this.totals({ since: `${day}T00:00:00.000Z` }), label: `day ${day}` });
+    scopes.push({ scope: 'day', budget: this.getBudget('day', day), totals: this.totals({ since: `${day}T00:00:00.000Z` }), label: `day ${day}` });
+    if (this.orgId) scopes.push({ scope: 'org', budget: this.getBudget('org', this.orgId), totals: this.totals({ since: `${day.slice(0, 7)}-01T00:00:00.000Z` }), label: `org ${this.orgId}` });
     let spentUsd = 0;
     let spentTokens = 0;
-    for (const { budget, totals, label } of scopes) {
+    for (const { scope, budget, totals, label } of scopes) {
       const usd = totals.costUsd;
       const tokens = totals.inputTokens + totals.outputTokens;
-      if (label.startsWith('task')) {
+      if (scope === 'task') {
         spentUsd = usd;
         spentTokens = tokens;
       }
@@ -291,11 +366,11 @@ export class Ledger {
       const nextTokens = tokens + ctx.estimateTokens;
       if (budget.hardUsd != null && nextUsd > budget.hardUsd) {
         this.budgetEvent(budget.id, 'hard_block', { label, spentUsd: usd, estimateUsd: ctx.estimateUsd, hardUsd: budget.hardUsd }, ctx.ws, ctx.task);
-        return { decision: 'deny', reason: `hard budget for ${label} would be exceeded: spent $${usd.toFixed(4)} + estimated $${(ctx.estimateUsd ?? 0).toFixed(4)} > $${budget.hardUsd}`, budgetId: budget.id, spentUsd, spentTokens };
+        return { decision: 'deny', reason: `hard budget for ${label} would be exceeded: spent $${usd.toFixed(4)} + estimated $${(ctx.estimateUsd ?? 0).toFixed(4)} > $${budget.hardUsd}`, budgetId: budget.id, scope, spentUsd, spentTokens };
       }
       if (budget.hardTokens != null && nextTokens > budget.hardTokens) {
         this.budgetEvent(budget.id, 'hard_block', { label, spentTokens: tokens, estimateTokens: ctx.estimateTokens, hardTokens: budget.hardTokens }, ctx.ws, ctx.task);
-        return { decision: 'deny', reason: `hard token budget for ${label} would be exceeded: ${tokens} + ~${ctx.estimateTokens} > ${budget.hardTokens}`, budgetId: budget.id, spentUsd, spentTokens };
+        return { decision: 'deny', reason: `hard token budget for ${label} would be exceeded: ${tokens} + ~${ctx.estimateTokens} > ${budget.hardTokens}`, budgetId: budget.id, scope, spentUsd, spentTokens };
       }
       const softHit = (budget.softUsd != null && nextUsd > budget.softUsd) || (budget.softTokens != null && nextTokens > budget.softTokens);
       if (softHit && !this.db.get('SELECT id FROM budget_events WHERE budget = ? AND kind = ?', budget.id, 'soft_threshold')) {

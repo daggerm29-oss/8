@@ -16,7 +16,7 @@ import type { Db } from '../storage/db.ts';
 import { json, parseJson } from '../storage/db.ts';
 import type { BlobStore } from '../storage/blobs.ts';
 import type { EventBus } from '../events/bus.ts';
-import type { GatewayCall, GatewayResult, ModelGateway } from '../models/gateway.ts';
+import { BudgetExceededError, type GatewayCall, type GatewayResult, type ModelGateway } from '../models/gateway.ts';
 import type { Embedder } from '../index/embedders.ts';
 import type { Ledger, ModelRole } from '../models/ledger.ts';
 import { MODEL_ROLES, assertUsable, loadRoleLayers, refString, resolveRoles, type ModelRef, type ResolvedRoles, type RolesInput } from '../models/roles.ts';
@@ -607,6 +607,12 @@ export class TaskRuntime {
       } catch (e) {
         if (controller.signal.aborted) return;
         const error = e as Error;
+        if (error instanceof BudgetExceededError) {
+          // F-TOK-2: a hard limit pauses and asks; it never fails or silently continues.
+          this.setStatus(id, 'paused');
+          this.publish(id, r.ws, 'budget.paused', { scope: error.scope, budgetId: error.budgetId, reason: error.reason, options: ['raise_budget', 'downshift_model', 'stop'] }, 'audit');
+          return;
+        }
         span.recordException(error);
         this.o.logger?.error('task failed', { task: id, error: error.message });
         this.setStatus(id, 'failed', { error: `${error.name}: ${error.message}` });

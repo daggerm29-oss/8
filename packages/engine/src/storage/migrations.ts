@@ -161,4 +161,9 @@ export const MIGRATIONS: string[] = [
   /* v14: R1.29 shadow git checkpoints (F-GIT-2, §20.3): the shadow.git commit holding the step's pre-images. */ `
   ALTER TABLE checkpoints ADD COLUMN shadow_commit TEXT;
   `,
+  /* v15: R1.33 session and org budgets (FR-32, F-TOK-2, §29.6): ledger rows carry the Engine session; budgets record who set them. */ `
+  ALTER TABLE ledger_entries ADD COLUMN session TEXT;
+  CREATE INDEX ledger_session ON ledger_entries(session);
+  ALTER TABLE budgets ADD COLUMN source TEXT NOT NULL DEFAULT 'user';
+  `,
 ];

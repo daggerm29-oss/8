@@ -21,7 +21,7 @@ import { prefixedId, randomToken } from './util/ids.ts';
 import { globalRedactor } from './util/redact.ts';
 import { Vault } from './vault/vault.ts';
 import { detectKeychain, type Keychain } from './vault/keychain.ts';
-import { Ledger } from './models/ledger.ts';
+import { Ledger, loadOrgBudgetPolicy } from './models/ledger.ts';
 import { ledgerDashboard, exportLedger, ledgerRows, validateLedgerFilter, type LedgerFilter } from './models/ledger-dashboard.ts';
 import { ModelGateway } from './models/gateway.ts';
 import { tierOf } from './models/router.ts';
@@ -157,7 +157,7 @@ export class Engine {
     this.tracer = new Tracer(this.db, { otlpEndpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT ?? null, logger: this.logger });
     this.blobs = new BlobStore(join(this.home, 'blobs'), this.db);
     this.vault = new Vault(env, opts.keychain ?? detectKeychain(env));
-    this.ledger = new Ledger(this.db, this.bus);
+    this.ledger = new Ledger(this.db, this.bus, { sessionId: this.id, orgPolicy: loadOrgBudgetPolicy(this.home) });
     this.replay = new ReplayAdapter();
     this.gateway = new ModelGateway({ adapters: [...(opts.adapters ?? [new GeminiAdapter(), new OpenAIAdapter()]), this.replay], vault: this.vault, ledger: this.ledger, tracer: this.tracer, logger: this.logger, retry: opts.retry });
     this.net = new NetPolicy({ db: this.db, bus: this.bus, workspaceId: (root) => this.runtime.workspaceFor(root).id, timeoutMs: opts.netApprovalTimeoutMs });

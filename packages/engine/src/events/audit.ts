@@ -54,6 +54,7 @@ export function auditFields(e: HelixEvent): AuditFields {
     case 'mcp.trust_changed': return f('mcp', 'trust_changed', str(d.server) ?? 'server', null, str(d.to));
     case 'budget.override': return f('budget', 'override', `${str(d.scope) ?? 'budget'}:${str(d.scopeId) ?? ''}`);
     case 'budget.threshold': return f('budget', str(d.kind) ?? 'threshold', str(d.budgetId) ?? 'budget', str(d.decision));
+    case 'budget.paused': return f('budget', 'paused', str(d.budgetId) ?? 'budget', 'pause', str(d.scope));
     default: return f('system', e.topic.split('.').slice(1).join('.') || e.topic, str(d.tool) ?? str(d.workspacePath) ?? e.task ?? e.ws);
   }
 }
