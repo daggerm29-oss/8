@@ -87,7 +87,7 @@ for (const name of ['vite', 'next'] as const) {
     const db = new Db(join(mkdtempSync(join(tmpdir(), 'helix-tel-db-')), 'helix.sqlite'));
     let ws: WebSocket | undefined;
     try {
-      await until(async () => { try { return (await fetch(`http://127.0.0.1:${port}/`)).status < 500; } catch { return false; } }, 120_000, `${name} dev server (${log.slice(-300)})`);
+      await until(async () => { try { return (await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(10_000) })).status < 500; } catch { return false; } }, 180_000, `${name} dev server`).catch((e: Error) => { throw new Error(`${e.message} (log: ${log.slice(-800)})`); });
       const page = await until(async () => { try { return ((await (await fetch(`http://127.0.0.1:${cdpPort}/json/list`)).json()) as Array<{ type: string; webSocketDebuggerUrl: string }>).find((p) => p.type === 'page'); } catch { return undefined; } }, 20_000, 'Chrome CDP');
       ws = new WebSocket(page.webSocketDebuggerUrl);
       await new Promise((r, j) => { ws!.once('open', r); ws!.once('error', j); });
