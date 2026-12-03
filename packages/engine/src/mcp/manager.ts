@@ -147,7 +147,7 @@ export class McpManager {
   /** Cache hit/miss counters (exposed for tests and `mcp.list` diagnostics). */
   readonly cacheStats = { hits: 0, misses: 0 };
 
-  private readonly o: { home: string; registry: ToolRegistry; logger?: { info: (m: string, d?: Record<string, unknown>) => void; warn: (m: string, d?: Record<string, unknown>) => void }; config?: Record<string, McpServerConfig>; toolSearchThreshold?: number;
+  private readonly o: { home: string; registry: ToolRegistry; classes?: import('../policy/policy.ts').ToolClasses; registrations?: Map<string, Registration>; resultScope?: string; logger?: { info: (m: string, d?: Record<string, unknown>) => void; warn: (m: string, d?: Record<string, unknown>) => void }; config?: Record<string, McpServerConfig>; toolSearchThreshold?: number;
     /** Receives §26.5 audit records (server add, remove, trust change). Details never include headers, env values, or command arguments. */
     audit?: (topic: string, data: Record<string, unknown>) => void;
     /** Stdio servers egress through this proxy with tool identity `mcp:<server>` (§16.5 per-tool allowlist). */
@@ -165,7 +165,7 @@ export class McpManager {
     try {
       const parsed = readMcpConfigFile(this.o.home);
       if (this.o.toolSearchThreshold === undefined && typeof parsed.toolSearchThreshold === 'number') this.toolSearchThreshold = parsed.toolSearchThreshold;
-      this.registrations = registrationsFor(this.o.home);
+      this.registrations = this.o.registrations ?? registrationsFor(this.o.home);
       return Object.fromEntries([...this.registrations].map(([name, r]) => [name, r.config]));
     } catch (e) {
       this.o.logger?.warn('invalid mcp.json', { error: (e as Error).message });
@@ -206,7 +206,7 @@ export class McpManager {
       if (!t) continue;
       this.assertUserEditable(s.name);
       t.alwaysAllow = true;
-      registerToolClass(exposedAs, t.actionClass, `MCP tool ${s.name}/${t.name} (always allowed)`, { autoAllow: true });
+      registerToolClass(exposedAs, t.actionClass, `MCP tool ${s.name}/${t.name} (always allowed)`, { autoAllow: true }, this.o.classes);
       const c = this.configs.get(s.name);
       if (c) c.alwaysAllow = [...new Set([...(c.alwaysAllow ?? []), t.name])];
       if (!this.o.config) {
@@ -247,7 +247,7 @@ export class McpManager {
   private async disconnect(name: string): Promise<void> {
     await this.clients.get(name)?.close().catch(() => {});
     this.clients.delete(name);
-    for (const exposed of this.serverTools.get(name) ?? []) { this.o.registry.unregister(exposed); unregisterToolClass(exposed); }
+    for (const exposed of this.serverTools.get(name) ?? []) { this.o.registry.unregister(exposed); unregisterToolClass(exposed, this.o.classes); }
     this.serverTools.delete(name);
     for (const k of [...this.cache.keys()]) if (k.startsWith(`mcp__${name.replace(NAME_RE, '_')}__`)) this.cache.delete(k);
   }
@@ -337,7 +337,7 @@ export class McpManager {
     if (this.o.registry.has(exposedAs)) { this.o.logger?.warn('mcp tool name collision', { server, tool: t.name, exposedAs }); return null; }
     const actionClass = c.trust === 'trusted' && t.annotations?.readOnlyHint === true ? 'read' as const : 'network' as const;
     const alwaysAllow = c.alwaysAllow?.some((p) => globMatch(p, t.name)) ?? false;
-    registerToolClass(exposedAs, actionClass, `MCP tool ${server}/${t.name}${actionClass === 'read' ? ' (trusted read-only)' : ''}${alwaysAllow ? ' (always allowed)' : ''}`, { autoAllow: alwaysAllow });
+    registerToolClass(exposedAs, actionClass, `MCP tool ${server}/${t.name}${actionClass === 'read' ? ' (trusted read-only)' : ''}${alwaysAllow ? ' (always allowed)' : ''}`, { autoAllow: alwaysAllow }, this.o.classes);
     const description = `[MCP ${server}] ${t.description ?? t.annotations?.title ?? t.name}`.slice(0, 1024);
     this.o.registry.register({
       spec: { name: exposedAs, description, inputSchema: sanitizeSchema(t.inputSchema ?? { type: 'object', properties: {} }) },
@@ -372,11 +372,11 @@ export class McpManager {
     const firstLine = (text.split('\n').find((l) => l.trim()) ?? '').slice(0, 160);
     if (text.length <= max) return { content: text, firstLine, truncated: false };
     const id = `mcpres_${createHash('sha256').update(text).digest('hex').slice(0, 16)}`;
-    const dir = join(this.o.home, 'mcp-results');
+    const dir = join(this.o.home, 'mcp-results', this.o.resultScope ?? '');
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     writeFileSync(join(dir, `${id}.txt`), text, { mode: 0o600 });
     if (!this.o.registry.has(READ_RESULT)) this.o.registry.register(readResultTool(dir));
-    registerToolClass(READ_RESULT, 'read', 'stored MCP result page');
+    registerToolClass(READ_RESULT, 'read', 'stored MCP result page', {}, this.o.classes);
     const head = text.slice(0, max);
     return { content: `${head}\n[truncated${isError ? ' error' : ''}: showing ${max} of ${text.length} chars; call ${READ_RESULT} with {"id":"${id}","offset":${max}} for more]`, firstLine, truncated: true, dataRef: id };
   }
