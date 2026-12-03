@@ -15,7 +15,7 @@ export class ManagedMcp {
   private catalog?: string;
   private state: State = 'stopped';
   readonly create: () => Client;
-  readonly options: { healthMs: number; idleMs: number; backoffMs: number; changed: (s: State, error?: string) => void };
+  readonly options: { healthMs: number; idleMs: number; backoffMs: number; changed: (s: State, error?: string) => void; pinnedVersion?: string };
   constructor(create: () => Client, options: ManagedMcp['options']) { this.create = create; this.options = options; }
 
   private schedule(delay: number, fn: () => Promise<void>) {
@@ -35,6 +35,9 @@ export class ManagedMcp {
     const c = this.create();
     try {
       await c.connect();
+      if (this.options.pinnedVersion !== undefined && (!this.options.pinnedVersion || c.serverInfo?.version !== this.options.pinnedVersion)) {
+        throw new Error('MCP server version differs from registration pin; re-approval required');
+      }
       const tools = c.capabilities && !('tools' in c.capabilities) ? [] : await c.listTools();
       // A reconnect cannot silently replace the definitions on which existing approvals depend.
       const catalog = JSON.stringify(tools);
