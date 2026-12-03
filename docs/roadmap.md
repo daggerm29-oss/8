@@ -640,7 +640,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | FR-22 | M1 | Done | RED | R1.24 | Evidence: `node --test test/telemetry.test.ts` → pass 2/2 (exceptions + Vite/Next overlay build errors as structured Problems); commit d3fed0f |
 | FR-23 | M1 | Done | RED | R1.23 | Evidence: `node --test test/browser-automation.test.ts` on CI ci-linux run 47062261499 → ok 12/13/14 (real Chrome, not skipped: every tool by ref, STALE_REF with fresh snapshot, record/replay same state; eval policy-gated; Playwright export); commit 38c8c34 |
 | FR-24 | M2 | Partial | RED | R2.5 | Compiler plugins, React owner stack, source maps |
-| FR-25 | M1 | Partial | RED | R1.31 | Spec revision: negotiates `2025-06-18`, not 2026-07-28 (`mcp/client.ts:8`); extension negotiation (Tasks, Skills over MCP, MCP Apps) |
+| FR-25 | M1 | Partial | RED | R1.31 | 2026-07-28 discovery/metadata on stdio and HTTP, extension intersection, and Everything 2.4.0 HTTP interoperability verified (`node --test test/mcp-conformance.test.ts` → 5/5, 8d6e9d7); full transport alignment, including schema-annotated HTTP parameter headers, remains open |
 | FR-26 | M2 | Partial (audit FV, residual gap) | FV | M2 MCP tool search; R2.7 | Success-rate regression (≤ 2 pp) not measured |
 | FR-27 | M1 | Partial | RED | R1.7; R1.32 | Process sandbox per MCP server done (R1.7, e803082); remaining: per-server credential scope UI/policy (R1.32) |
 | FR-28 | M1 (worktree M3) | Partial | RED | R1.28; M3 Write leases + worktrees | M1 part: Evidence: `node --test test/git.test.ts test/scm.test.ts` → 7/7; commit cde9f24. Remaining: worktrees (M3), GitLab PR creation |
@@ -699,7 +699,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | F-GIT-3 | M3 | Not started | DEF(M3) | M3 Write leases + worktrees | Not on `main` |
 | F-GIT-4 | M4 | Not started | MISS | R4.1 | PR creation |
 | F-GIT-5 | M1 | Done | RED | R1.30 | Evidence: `node --test test/git-safeguards.test.ts` → pass 4/4 (force-push, history rewrite, protected push, > 50 deletions, secret scan; same rules for agents and `helix git`); commit cba072f |
-| F-MCP-1 | M1 | Partial | RED | R1.7; R1.31 | Sandbox spawn done (R1.7, e803082); remaining: org scope, 2026-07-28 spec revision (uses 2025-06-18), extension negotiation, reference-server conformance (R1.31) |
+| F-MCP-1 | M1 | Partial | RED | R1.7; R1.31 | Sandbox spawn, reference HTTP, restart/backoff, idle wake and scope precedence verified (8d6e9d7); remaining: apply trusted workspace registrations at model exposure and dispatch without sharing approvals across workspaces |
 | F-MCP-2 | M2 | Partial | RED | R2.7 | BM25 + embeddings index (keyword scoring only); success-drop measurement |
 | F-MCP-3 | M1 | Partial | RED | R1.32 | Two of four tiers; network/credential scope per tier |
 | F-MCP-4 | M2 | Partial (unverified) | NV | R2.8 | JSONPath projection and resource-version keys not verified |
