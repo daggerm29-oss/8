@@ -215,6 +215,23 @@ export const Methods = {
   gitDiff: 'git.diff',
   gitStageAll: 'git.stageAll',
   gitCommit: 'git.commit',
+  /* F-GIT-1 / FR-28 source control completion */
+  gitHunks: 'git.hunks',
+  gitStageHunk: 'git.stageHunk',
+  gitCommitMessage: 'git.commitMessage',
+  gitBranches: 'git.branches',
+  gitBranchCreate: 'git.branchCreate',
+  gitSwitch: 'git.switch',
+  gitStash: 'git.stash',
+  gitStashList: 'git.stashList',
+  gitStashPop: 'git.stashPop',
+  gitRebase: 'git.rebase',
+  gitRebaseState: 'git.rebaseState',
+  gitRebaseSuggest: 'git.rebaseSuggest',
+  gitRebaseResolve: 'git.rebaseResolve',
+  gitRebaseContinue: 'git.rebaseContinue',
+  gitRebaseAbort: 'git.rebaseAbort',
+  gitCreatePr: 'git.createPr',
 } as const;
 
 export const Notifications = {

@@ -3,11 +3,11 @@ import { execFileSync } from 'node:child_process';
 /** Host-side git never runs repository hooks or fsmonitor (§20.1, SEC-1). */
 const SAFE_CONFIG = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'commit.gpgsign=false'];
 
-function git(root: string, args: string[]): string {
+export function git(root: string, args: string[], opts: { input?: string; env?: Record<string, string> } = {}): string {
   try {
     return execFileSync('git', [...SAFE_CONFIG, ...args], {
-      cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' },
+      cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: [opts.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], input: opts.input,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', ...opts.env },
     });
   } catch (e) {
     const err = e as { stderr?: string; stdout?: string; message: string };

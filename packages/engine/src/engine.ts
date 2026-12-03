@@ -24,6 +24,11 @@ import { detectKeychain, type Keychain } from './vault/keychain.ts';
 import { Ledger } from './models/ledger.ts';
 import { ledgerDashboard, exportLedger, ledgerRows, validateLedgerFilter, type LedgerFilter } from './models/ledger-dashboard.ts';
 import { ModelGateway } from './models/gateway.ts';
+import { tierOf } from './models/router.ts';
+import {
+  cleanCommitMessage, commitMessagePrompt, conflictPrompt, gitBranchCreate, gitBranches, gitCreatePr, gitHunks, gitRebaseAbort, gitRebaseContinue,
+  gitRebaseResolve, gitRebaseStart, gitRebaseState, gitStageHunk, gitStash, gitStashList, gitStashPop, gitSwitch, stripFences, type CreatePrInput,
+} from './workspace/scm.ts';
 import { ReplayAdapter, exportBundle, type SessionBundle } from './replay/bundle.ts';
 import { builtinTools } from './tools/builtin.ts';
 import { McpManager, type McpServerConfig, type McpServerStatus } from './mcp/manager.ts';
@@ -577,6 +582,40 @@ export class Engine {
     peer.handle(Methods.gitDiff, guard<{ workspacePath: string }>((p) => gitDiff(this.knownWorkspace(p.workspacePath))));
     peer.handle(Methods.gitStageAll, guard<{ workspacePath: string }>((p) => gitStageAll(this.knownWorkspace(p.workspacePath))));
     peer.handle(Methods.gitCommit, guard<{ workspacePath: string; message: string }>((p) => this.runtime.commit(this.knownWorkspace(p.workspacePath), p.message)));
+    type Ws = { workspacePath: string };
+    type ModelPick = { provider?: string; model?: string };
+    peer.handle(Methods.gitHunks, guard<Ws & { path: string; staged?: boolean }>((p) => gitHunks(this.knownWorkspace(p.workspacePath), p.path, { staged: p.staged })));
+    peer.handle(Methods.gitStageHunk, guard<Ws & { path: string; index: number; unstage?: boolean }>((p) => gitStageHunk(this.knownWorkspace(p.workspacePath), p.path, p.index, { unstage: p.unstage })));
+    peer.handle(Methods.gitCommitMessage, guard<Ws & ModelPick & { task?: string }>(async (p) => {
+      const root = this.knownWorkspace(p.workspacePath);
+      const { text, ref } = await this.tierS(root, commitMessagePrompt(root, p.task), p, 400);
+      return { message: cleanCommitMessage(text), model: ref };
+    }));
+    peer.handle(Methods.gitBranches, guard<Ws>((p) => gitBranches(this.knownWorkspace(p.workspacePath))));
+    peer.handle(Methods.gitBranchCreate, guard<Ws & { name: string; from?: string; switch?: boolean }>((p) => gitBranchCreate(this.knownWorkspace(p.workspacePath), p.name, { from: p.from, switch: p.switch })));
+    peer.handle(Methods.gitSwitch, guard<Ws & { name: string }>((p) => gitSwitch(this.knownWorkspace(p.workspacePath), p.name)));
+    peer.handle(Methods.gitStash, guard<Ws & { message?: string; includeUntracked?: boolean }>((p) => gitStash(this.knownWorkspace(p.workspacePath), p)));
+    peer.handle(Methods.gitStashList, guard<Ws>((p) => gitStashList(this.knownWorkspace(p.workspacePath))));
+    peer.handle(Methods.gitStashPop, guard<Ws & { index?: number }>((p) => gitStashPop(this.knownWorkspace(p.workspacePath), p.index ?? 0)));
+    peer.handle(Methods.gitRebase, guard<Ws & { onto: string }>((p) => gitRebaseStart(this.knownWorkspace(p.workspacePath), p.onto)));
+    peer.handle(Methods.gitRebaseState, guard<Ws>((p) => gitRebaseState(this.knownWorkspace(p.workspacePath))));
+    peer.handle(Methods.gitRebaseSuggest, guard<Ws & ModelPick & { path: string }>(async (p) => {
+      const root = this.knownWorkspace(p.workspacePath);
+      const conflict = gitRebaseState(root).conflicts.find((c) => c.path === p.path);
+      if (!conflict) throw new Error(`no unresolved conflict for ${p.path}`);
+      const { text, ref } = await this.tierS(root, conflictPrompt(conflict), p, 8192);
+      return { path: conflict.path, content: stripFences(text), model: ref };
+    }));
+    peer.handle(Methods.gitRebaseResolve, guard<Ws & { path: string; content: string }>((p) => gitRebaseResolve(this.knownWorkspace(p.workspacePath), p.path, p.content)));
+    peer.handle(Methods.gitRebaseContinue, guard<Ws>((p) => gitRebaseContinue(this.knownWorkspace(p.workspacePath))));
+    peer.handle(Methods.gitRebaseAbort, guard<Ws>((p) => gitRebaseAbort(this.knownWorkspace(p.workspacePath))));
+    peer.handle(Methods.gitCreatePr, guard<Ws & CreatePrInput>(async (p) => {
+      const root = this.knownWorkspace(p.workspacePath);
+      const { workspacePath: _w, ...input } = p;
+      const pr = await gitCreatePr(root, input, this.secretSource);
+      this.bus.publish({ topic: 'git.pr_created', ws: this.runtime.workspaceFor(root).id, persist: 'audit', data: { repo: pr.repo, number: pr.number, url: pr.url, head: pr.head, base: pr.base } });
+      return pr;
+    }));
 
     const ptys = new Map<string, Terminal>();
     peer.onClose(() => { ptys.forEach((p) => p.kill()); ptys.clear(); });
@@ -614,6 +653,20 @@ export class Engine {
   }
 
   /** Workbench file/terminal access is limited to workspaces the Engine already knows (created via a task or index call). */
+  /** One-shot Tier-S call (§20.2 commit drafts, merger agent): explicit model, else the provider's first Tier-S model, else its default. */
+  private async tierS(root: string, prompt: string, pick: { provider?: string; model?: string }, maxOutputTokens: number): Promise<{ text: string; ref: string }> {
+    const provider = pick.provider ?? this.gateway.defaultProvider();
+    const adapter = this.gateway.adapter(provider);
+    const model = pick.model ?? adapter.bundledModels().find((m) => tierOf(m.id) === 'S' && m.status !== 'deprecated')?.id ?? adapter.defaultModel;
+    const res = await this.gateway.call({
+      provider, model, role: 'summarizer', ws: this.runtime.workspaceFor(root).id, routerReason: 'scm: Tier-S',
+      request: { messages: [{ role: 'user', parts: [{ type: 'text', text: prompt }] }], toolChoice: 'none', maxOutputTokens },
+    });
+    const text = res.message.parts.map((p) => (p.type === 'text' ? p.text : '')).join('').trim();
+    if (!text) throw new Error(`${provider}/${model} returned no text`);
+    return { text, ref: `${provider}/${model}` };
+  }
+
   private knownWorkspace(path: string): string {
     if (typeof path !== 'string' || !path) throw new Error('workspacePath is required');
     let real: string;
