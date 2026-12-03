@@ -132,7 +132,12 @@ const STRICTNESS: Record<Verdict, number> = { allow: 0, ask: 1, deny: 2 };
 
 /** Validates a parsed rules object; unknown classes or verdicts throw so a typo never silently loosens policy. */
 export function parsePolicyRules(raw: unknown, source: string): PolicyRules {
-  const rules = (raw as { rules?: unknown })?.rules ?? raw;
+  let rules: unknown = raw;
+  // `policy.json` is shared with the model policy (`models`, read by models/roles.ts); a structured file keeps rules under `rules`.
+  if (raw && typeof raw === 'object' && !Array.isArray(raw) && ('rules' in raw || 'models' in raw)) {
+    for (const key of Object.keys(raw)) if (key !== 'rules' && key !== 'models') throw new Error(`${source}: unknown top-level key '${key}' (expected "rules" and/or "models")`);
+    rules = (raw as { rules?: unknown }).rules ?? {};
+  }
   if (!rules || typeof rules !== 'object' || Array.isArray(rules)) throw new Error(`${source}: expected { "rules": { "<class>": "allow|ask|deny" } }`);
   const out: PolicyRules = {};
   for (const [cls, v] of Object.entries(rules as Record<string, unknown>)) {
