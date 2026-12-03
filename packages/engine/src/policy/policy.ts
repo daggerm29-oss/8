@@ -26,9 +26,9 @@ export interface PolicyDecision {
 const DEPLOY = /\b(vercel|netlify|flyctl|fly|firebase|wrangler|railway|surge|heroku|amplify)\b[^;&|\n]*\b(deploy|publish|up|release)\b|\bvercel(\s+--?[\w-]+(=\S+)?)*\s*($|[;&|\n])|\bgcloud\s+(app|run)\s+deploy\b|\bkubectl\s+(apply|rollout)\b|\bhelm\s+(install|upgrade)\b|\bdocker\s+push\b/;
 const PRODUCTION = /(^|\s)(--prod|--production|--prod=true|-p\s+production|--environment[= ]prod(uction)?|--env[= ]prod(uction)?)(\s|$)|\bproduction\b/;
 
-export function approvalClass(tool: string, args: unknown): ApprovalClass {
+export function approvalClass(tool: string, args: unknown, classes = DYNAMIC_CLASS): ApprovalClass {
   if (tool === 'net.domain') return 'net.domain';
-  if (tool.startsWith('mcp__') || DYNAMIC_CLASS.has(tool)) return 'mcp.tool';
+  if (tool.startsWith('mcp__') || classes.has(tool)) return 'mcp.tool';
   if (tool === 'delete_file') return 'fs.delete';
   if (tool === 'preview_eval') return 'browser.eval';
   if (TOOL_CLASS[tool] === 'write') return 'fs.write';
@@ -69,20 +69,21 @@ const TOOL_CLASS: Record<string, ActionClass> = {
 };
 
 /** Dynamically registered tools (MCP, F-MCP-3 v0) declare their class here; unknown `mcp__*` tools default to network. */
-const DYNAMIC_CLASS = new Map<string, { actionClass: ActionClass; reason: string; autoAllow?: boolean }>();
+export class ToolClasses extends Map<string, { actionClass: ActionClass; reason: string; autoAllow?: boolean }> {}
+const DYNAMIC_CLASS = new ToolClasses();
 
 /** `autoAllow` ("always allow", F-MCP-3) turns an `ask` into `allow`; it never overrides a profile `deny`. */
-export function registerToolClass(tool: string, actionClass: ActionClass, reason: string, opts: { autoAllow?: boolean } = {}): void {
-  DYNAMIC_CLASS.set(tool, { actionClass, reason, ...(opts.autoAllow ? { autoAllow: true } : {}) });
+export function registerToolClass(tool: string, actionClass: ActionClass, reason: string, opts: { autoAllow?: boolean } = {}, classes = DYNAMIC_CLASS): void {
+  classes.set(tool, { actionClass, reason, ...(opts.autoAllow ? { autoAllow: true } : {}) });
 }
 
 /** Forgets a dynamically registered class (MCP server removed or reconnected), including any auto-allow. */
-export function unregisterToolClass(tool: string): void {
-  DYNAMIC_CLASS.delete(tool);
+export function unregisterToolClass(tool: string, classes = DYNAMIC_CLASS): void {
+  classes.delete(tool);
 }
 
-export function classify(tool: string, args: unknown): { actionClass: ActionClass; reason: string } {
-  const dynamic = DYNAMIC_CLASS.get(tool);
+export function classify(tool: string, args: unknown, classes = DYNAMIC_CLASS): { actionClass: ActionClass; reason: string } {
+  const dynamic = classes.get(tool);
   if (dynamic) return { actionClass: dynamic.actionClass, reason: dynamic.reason };
   if (tool.startsWith('mcp__')) return { actionClass: 'network', reason: 'MCP tool (external side effects)' };
   if (tool === 'run_shell') {
@@ -163,13 +164,13 @@ export function ruleFor(layers: PolicyLayers | undefined, cls: ApprovalClass): {
  * `gitFindings`: repository-aware git safeguard results for this call (staged secrets, large deletions; computed by the
  * runtime with {@link gitRepoFindings}). Git safeguard asks (§20.6) always need a person: preapproval never covers them.
  */
-export function evaluate(input: { tool: string; args: unknown; profile: PolicyProfile; preapprove?: string[]; sandboxHasNetwork?: boolean; tainted?: boolean; rules?: PolicyLayers; gitFindings?: GitFinding[] }): PolicyDecision {
-  const { actionClass } = classify(input.tool, input.args);
-  const cls = approvalClass(input.tool, input.args);
+export function evaluate(input: { tool: string; args: unknown; profile: PolicyProfile; preapprove?: string[]; sandboxHasNetwork?: boolean; tainted?: boolean; rules?: PolicyLayers; gitFindings?: GitFinding[]; classes?: ToolClasses }): PolicyDecision {
+  const classes = input.classes ?? DYNAMIC_CLASS;
+  let { actionClass, reason } = classify(input.tool, input.args, classes);
+  const cls = approvalClass(input.tool, input.args, classes);
   const git = input.tool === 'run_shell' ? [...classifyGitCommand(String((input.args as { command?: unknown })?.command ?? ''), 'agent'), ...(input.gitFindings ?? [])] : [];
   const gitDeny = git.find((f) => f.verdict === 'deny');
   if (gitDeny) return { verdict: 'deny', actionClass, approvalClass: cls, reason: gitDeny.reason };
-  let { reason } = classify(input.tool, input.args);
   let verdict = MATRIX[input.profile][actionClass];
   if (cls === 'browser.eval' && verdict === 'allow') { verdict = 'ask'; reason = `${reason}; arbitrary JavaScript in the preview page ('browser.eval' defaults to ask, §18.5)`; }
   const rule = ruleFor(input.rules, cls);
@@ -194,7 +195,7 @@ export function evaluate(input: { tool: string; args: unknown; profile: PolicyPr
   const highRisk = actionClass === 'network' || actionClass === 'destructive';
   const taintGate = input.tainted === true && highRisk;
   if (verdict === 'ask' && pre.has(`tool:${input.tool}`)) verdict = 'allow';
-  if (verdict === 'ask' && !taintGate && !ruleAsk && DYNAMIC_CLASS.get(input.tool)?.autoAllow) verdict = 'allow';
+  if (verdict === 'ask' && !taintGate && !ruleAsk && classes.get(input.tool)?.autoAllow) verdict = 'allow';
   if (verdict === 'ask' && !taintGate && ((!ruleAsk && pre.has(actionClass)) || pre.has(cls) || pre.has('all'))) verdict = 'allow';
   if (input.profile === 'plan' && verdict === 'deny' && actionClass !== 'read') reason = `${reason}; Plan Mode is read-only until the user approves the plan (plan.approve)`;
   if (verdict === 'ask' && taintGate) reason = `${reason}; the task has read untrusted tool output, so '${actionClass}' actions need confirmation`;
