@@ -81,9 +81,9 @@ export class ManagedMcp {
     if (this.stopped || this.state === 'disabled' || this.state === 'failed') throw new Error(`MCP server unavailable (${this.state})`);
     this.lastUse = Date.now();
     try { return this.client ?? await this.open(); }
-    catch (err) { if (this.state !== 'failed') { this.change('failed', String(err)); this.retry(String(err)); } throw err; }
+    catch (err) { this.change('failed', String(err)); this.retry(String(err)); throw err; }
   }
-  async callTool(...args: Parameters<Client['callTool']>) {
+  async callTool(...args: Parameters<McpHttpClient['callTool']>) {
     this.active++;
     try { return await (await this.wake()).callTool(...args); }
     finally { this.active--; this.lastUse = Date.now(); }
