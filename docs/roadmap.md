@@ -141,7 +141,7 @@
   - Evidence: legacy, built in sessions 1–16 before evidence rule (see docs/history/progress-sessions-1-16.md)
 - [x] Diagnostic parsers (F-TRM-2)
   - Evidence: legacy, built in sessions 1–16 before evidence rule (see docs/history/progress-sessions-1-16.md)
-  - Requirement status: Partial (F-TRM-2): missing jest/vitest, cargo, mypy, bundlers, docker → R1.26
+  - Requirement status: Done (F-TRM-2) → R1.26
 - [x] Web workbench: tasks, monitor, steps, diff, file edit, roles, approvals (F-UI-1/2)
   - Evidence: legacy, built in sessions 1–16 before evidence rule (see docs/history/progress-sessions-1-16.md)
   - Requirement status: Partial (FR-33, F-UI-1): HTML tabs, no Monaco, docking, palette, Problems → R1.1, R1.2
@@ -272,8 +272,9 @@ Preview and browser
   - Blocked: needs (a) a host where the contained browser gets a private /proc for `test/snapshot.test.ts` (skips on the v0 VM; CI run on 8459f23 pending) and (b) the browser eval suite, which R1.41 creates (A-live). A-local parts pass: `node --test test/snapshot-budget.test.ts` → 3/3 (36 observations on the automation fixture, web-hello and a Vite dev server: build status + pHash present, full max 155 / diff max 338 tokens, 3,280 vs 37,152 screenshot-every-step tokens = 91.2% fewer, p95 84 ms over 25 generations; commit 8459f23).
 
 Terminal and Git
-- [ ] **R1.26 Diagnostic parser coverage** (F-TRM-2) [§19.4] — jest/vitest, cargo, mypy, webpack/vite/next, docker; accuracy corpus ≥ 95%.
+- [x] **R1.26 Diagnostic parser coverage** (F-TRM-2) [§19.4] — jest/vitest, cargo, mypy, webpack/vite/next, docker; accuracy corpus ≥ 95%.
   - Accept [A-local]: `node --test test/parsers-corpus.test.ts` → corpus of real outputs for tsc, eslint, pytest, jest, vitest, go, cargo, mypy, webpack, vite, next, docker: ≥ 95% of diagnostics parsed with correct file, line, severity, message
+  - Evidence: `cd packages/engine && node --test test/parsers-corpus.test.ts` → pass 3/3; corpus 32/32 = 100% diagnostics (file, line, severity, message, code where emitted) across 18 real outputs from 12 tools (tsc, eslint, pytest, jest, vitest, go, cargo human+json, mypy, webpack, vite, next, docker); generic fallback + validated Tier-S tail extraction; commit ff389bb; artifact packages/engine/test/fixtures/parsers/
 - [ ] **R1.27 Terminal history** (F-TRM-1) [§19.2, §19.3] — separate agent and user terminals; command history and exit codes indexed.
   - Accept [A-local]: `node --test test/terminal-history.test.ts` → agent and user terminals are separate PTYs; every command is stored with exit code and searchable through the index
 - [ ] **R1.28 Source control completion** (F-GIT-1, FR-28) [§20.1, §20.2] — hunk staging, AI commit message, branches, stash, rebase-assist, PR creation from the workbench and CLI using the user's git credentials.
@@ -688,7 +689,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | F-PRV-4 | M1 | Partial | RED | R1.25 | Agent-level browser-task suite (≥ 50% fewer tokens with live agents, R1.41); fixture caps + observation-level cut pass (snapshot-budget.test 3/3, 91.2% fewer; 8459f23) |
 | F-PRV-5 | M1 | Done | RED | R1.23 | Evidence: `node --test test/browser-automation.test.ts` on CI ci-linux run 47062261499 → ok 12/13/14 (real Chrome, not skipped: every tool by ref, STALE_REF with fresh snapshot, record/replay same state; eval policy-gated; Playwright export); commit 38c8c34 |
 | F-TRM-1 | M1 | Partial | RED | R1.27 | History/exit-code indexing (parking lot) |
-| F-TRM-2 | M1 | Partial | RED | R1.26 | jest/vitest, cargo, mypy, webpack/vite/next, docker; accuracy AC |
+| F-TRM-2 | M1 | Done | RED | R1.26 | Evidence: `cd packages/engine && node --test test/parsers-corpus.test.ts` → pass 3/3; corpus 32/32 = 100% diagnostics (file, line, severity, message, code where emitted) across 18 real outputs from 12 tools (tsc, eslint, pytest, jest, vitest, go, cargo human+json, mypy, webpack, vite, next, docker); generic fallback + validated Tier-S tail extraction; commit ff389bb; artifact packages/engine/test/fixtures/parsers/ |
 | F-GIT-1 | M1 | Partial | RED | R1.28 | Hunk staging, AI message, branches, stash |
 | F-GIT-2 | M1 | Partial | RED | R1.29 | Not a git object store; perf AC unmeasured |
 | F-GIT-3 | M3 | Not started | DEF(M3) | M3 Write leases + worktrees | Not on `main` |
@@ -766,5 +767,5 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | PERF-12 | M1 | Not started | NI | R1.38; G1.4 | No benchmark; blocker: No fixture |
 | PERF-13 | M1 | Partial | NI | R1.3; R1.38; G1.4 | Local packaged Electron engine→panel event-stream latency p95 = 34 ms ≤ 50 ms across 128 samples (`cd packages/desktop && npx playwright test e2e/monitor.spec.ts` → 1/1; commit 6cfeda8; artifact `evals/results/r1-3-packaged-monitor-2026-11-11.json`); reference-hardware benchmark and ±10% CI regression gate remain R1.38/G1.4 |
 
-Totals: **154 IDs**: Done 38, Partial 72, Not started 44. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
+Totals: **154 IDs**: Done 39, Partial 71, Not started 44. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
 
