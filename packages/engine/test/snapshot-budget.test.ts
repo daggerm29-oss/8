@@ -81,17 +81,26 @@ test('snapshots on fixture apps: build status + pHash, full ≤ 1,500 / diff ≤
 
   const shop = createServer((_q, s) => { s.setHeader('content-type', 'text/html; charset=utf-8'); s.end(AUTOMATION_PAGE); });
   await new Promise<void>((r) => shop.listen(0, '127.0.0.1', () => r()));
+  let hello: ChildProcess | undefined;
+  // A failed install must release Chrome and the servers, or the open handles hang the whole test run.
+  const install = (dir: string, label: string) => {
+    let r = spawnSync('pnpm', ['install', '--ignore-workspace', '--prefer-offline'], { cwd: dir, timeout: 240_000, encoding: 'utf8' });
+    if (r.status !== 0) r = spawnSync('pnpm', ['install', '--ignore-workspace'], { cwd: dir, timeout: 240_000, encoding: 'utf8' });
+    if (r.status === 0) return;
+    close(); shop.close(); kill(hello);
+    assert.fail(`${label} fixture install exited ${r.status}: ${`${r.stderr}\n${r.stdout}`.trim().slice(-2000)}`);
+  };
   const helloPort = await freePort();
   const helloDir = mkdtempSync(join(tmpdir(), 'helix-snap-hello-'));
   cpSync(join(FIXTURES, 'm1/web-hello'), helloDir, { recursive: true, filter: (f) => !f.includes('node_modules') });
-  assert.equal(spawnSync('pnpm', ['install', '--ignore-workspace', '--prefer-offline', '--silent'], { cwd: helloDir, timeout: 240_000 }).status, 0, 'web-hello fixture install');
-  const hello = spawn(process.execPath, ['server.js'], { cwd: helloDir, env: { ...process.env, PORT: String(helloPort) }, stdio: 'ignore', detached: true });
+  install(helloDir, 'web-hello');
+  hello = spawn(process.execPath, ['server.js'], { cwd: helloDir, env: { ...process.env, PORT: String(helloPort) }, stdio: 'ignore', detached: true });
   const viteDir = mkdtempSync(join(tmpdir(), 'helix-snap-vite-'));
   cpSync(join(FIXTURES, 'm1/frameworks/vite'), viteDir, { recursive: true });
   mkdirSync(join(viteDir, 'src'));
   writeFileSync(join(viteDir, 'src/app.ts'), "const n: number = 1;\ndocument.getElementById('t')!.textContent = `Hello vite ${n}`;\n");
   writeFileSync(join(viteDir, 'index.html'), `${readFileSync(join(viteDir, 'index.html'), 'utf8')}<script type="module" src="/src/app.ts"></script>\n`);
-  assert.equal(spawnSync('pnpm', ['install', '--ignore-workspace', '--prefer-offline', '--silent'], { cwd: viteDir, timeout: 240_000 }).status, 0, 'vite fixture install');
+  install(viteDir, 'vite');
   const vitePort = await freePort();
   const tel = new TelemetryCollector(cdp, { workspaceRoot: viteDir });
   await tel.install();
