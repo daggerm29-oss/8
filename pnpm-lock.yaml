@@ -171,6 +171,9 @@ importers:
       '@helix/provider-conformance':
         specifier: workspace:*
         version: link:../providers/conformance
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.2
+        version: 1.32.2
       '@types/ws':
         specifier: ^8.18.2
         version: 8.18.2

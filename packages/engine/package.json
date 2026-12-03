@@ -26,6 +26,7 @@
   },
   "devDependencies": {
     "@helix/provider-conformance": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@types/ws": "^8.18.2"
   }
 }
