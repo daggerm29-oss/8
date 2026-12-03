@@ -38,6 +38,11 @@ export class NetPolicy {
     return !!this.o.db.get(`SELECT 1 AS ok FROM egress_allow WHERE ws = ? AND host = ? AND (tool = '' OR tool = ?)`, this.scope(ctx), host, ctx.tool ?? '');
   }
 
+  isToolAllowed(host: string, ctx: EgressContext): boolean {
+    if (!ctx.tool) return false;
+    return !!this.o.db.get(`SELECT 1 AS ok FROM egress_allow WHERE ws = ? AND host = ? AND tool = ?`, this.scope(ctx), host, ctx.tool);
+  }
+
   allow(ws: string, host: string, opts: { tool?: string; by?: string } = {}): { ok: true; host: string; tool?: string } {
     const h = normalizeHost(host);
     const tool = opts.tool?.trim() ?? '';

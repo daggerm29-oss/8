@@ -10,6 +10,7 @@ import type { EgressProxy } from '../sandbox/egress.ts';
 
 import { registrationsFor, type Registration } from './scopes.ts';
 import { ManagedMcp } from './lifecycle.ts';
+import { resolveTier, type McpCredential, type McpTier, type TierScope } from './trust.ts';
 
 type McpClient = McpStdioClient | McpHttpClient;
 
@@ -34,6 +35,12 @@ export interface McpServerConfig {
   pinnedVersion?: string;
   /** `sha256:<hex>` of the stdio server's binary and package (see `serverDigest`); a mismatch refuses launch. */
   pinnedHash?: string;
+  /** Trust tier (§14.6). Default `user-added`; tiers above it need their authority (see `resolveTier`). */
+  tier?: McpTier;
+  /** Declared domains; the tier decides how much of this the server may reach. */
+  network?: string[];
+  /** Env name → secret binding; the server sees a sentinel, the proxy injects the value only for `hosts`. */
+  credentials?: Record<string, McpCredential>;
   command?: string;
   url?: string;
   headers?: Record<string, string>;
@@ -60,6 +67,8 @@ export interface McpServerStatus {
   error?: string;
   serverInfo?: { name?: string; version?: string };
   transport?: 'stdio' | 'http';
+  /** Effective trust tier with its network scope and bound credential names (never values). */
+  trust?: { tier: McpTier; hosts: string[]; credentials: string[]; refused?: string[]; demoted?: string };
   tools: Array<{ name: string; exposedAs: string; actionClass: 'read' | 'network'; alwaysAllow?: boolean; description?: string }>;
   filtered?: string[];
   extensions?: Record<string, object>;
@@ -146,6 +155,8 @@ export class McpManager {
   private readonly status = new Map<string, McpServerStatus>();
   private readonly configs = new Map<string, McpServerConfig>();
   private toolSearchThreshold = DEFAULT_TOOL_SEARCH_THRESHOLD;
+  private orgNetwork: string[] = [];
+  private readonly scopes = new Map<string, TierScope>();
   private readonly cache = new Map<string, { at: number; out: { content: string; summary: string; dataRef?: string; truncated?: boolean } }>();
   /** Cache hit/miss counters (exposed for tests and `mcp.list` diagnostics). */
   readonly cacheStats = { hits: 0, misses: 0 };
@@ -154,7 +165,13 @@ export class McpManager {
     /** Receives §26.5 audit records (server add, remove, trust change). Details never include headers, env values, or command arguments. */
     audit?: (topic: string, data: Record<string, unknown>) => void;
     /** Stdio servers egress through this proxy with tool identity `mcp:<server>` (§16.5 per-tool allowlist). */
-    egress?: EgressProxy };
+    egress?: EgressProxy;
+    /** Helix curated manifest (server name → pinned digest) authorising the `verified` tier. */
+    verifiedManifest?: Record<string, string>;
+    /** Org egress allowlist for `org-approved` servers; default `networkAllowlist` in `$HELIX_HOME/org/mcp.json`. */
+    orgNetwork?: string[];
+    /** Resolves a credential's secret name to its value (vault); values go only to the egress proxy. */
+    resolveSecret?: (name: string) => string | undefined };
   /** Registry names each connected server contributed, so removal and reconnect can unregister exactly those. */
   private readonly serverTools = new Map<string, string[]>();
 
@@ -164,8 +181,15 @@ export class McpManager {
 
   loadConfig(): Record<string, McpServerConfig> {
     if (this.o.toolSearchThreshold !== undefined) this.toolSearchThreshold = this.o.toolSearchThreshold;
-    if (this.o.config) return this.o.config;
+    this.orgNetwork = this.o.orgNetwork ?? [];
+    if (this.o.config) { if (this.o.registrations) this.registrations = this.o.registrations; return this.o.config; }
     try {
+      if (!this.o.orgNetwork) {
+        try {
+          const org = readMcpConfigFile(join(this.o.home, 'org')) as McpConfigFile & { networkAllowlist?: unknown };
+          if (Array.isArray(org.networkAllowlist)) this.orgNetwork = org.networkAllowlist.filter((h): h is string => typeof h === 'string');
+        } catch { /* invalid org file is reported by registrationsFor */ }
+      }
       const parsed = readMcpConfigFile(this.o.home);
       if (this.o.toolSearchThreshold === undefined && typeof parsed.toolSearchThreshold === 'number') this.toolSearchThreshold = parsed.toolSearchThreshold;
       this.registrations = this.o.registrations ?? registrationsFor(this.o.home);
@@ -300,15 +324,44 @@ export class McpManager {
     return this.status.get(name)!;
   }
 
+  /** Promote or demote a server's tier (user action, §14.6); reconnects under the new scope and audits `mcp.tier_changed`. */
+  async setTier(name: string, tier: McpTier): Promise<McpServerStatus> {
+    this.assertUserEditable(name);
+    const cfg = this.configs.get(name);
+    if (!cfg) throw new Error(`unknown MCP server '${name}'`);
+    const from = this.scopes.get(name)?.tier ?? cfg.tier ?? 'user-added';
+    cfg.tier = tier;
+    this.updateFile((servers) => { if (servers[name]) servers[name].tier = tier; });
+    await this.disconnect(name);
+    await this.startServer(name, cfg);
+    this.applyToolSearch();
+    const status = this.status.get(name)!;
+    this.o.audit?.('mcp.tier_changed', { ...this.describe(name, cfg), from, to: status.trust?.tier ?? tier, by: 'user' });
+    return status;
+  }
+
   private async startServer(name: string, c: McpServerConfig): Promise<void> {
     if (c.enabled === false) { this.status.set(name, { name, state: 'disabled', tools: [] }); return; }
     this.configs.set(name, c);
     const transport = c.url ? 'http' as const : 'stdio' as const;
     if (!c.command && !c.url) { this.status.set(name, { name, state: 'failed', error: 'missing command or url', transport, tools: [] }); return; }
+    const scope = resolveTier(name, c, { scope: this.registrations.get(name)?.scope, verifiedManifest: this.o.verifiedManifest, orgNetwork: this.orgNetwork });
+    this.scopes.set(name, scope);
+    const trust = { tier: scope.tier, hosts: scope.hosts, credentials: scope.credentials.map((x) => x.env), ...(scope.refused.length ? { refused: scope.refused } : {}), ...(scope.demoted ? { demoted: scope.demoted } : {}) };
+    if (!scope.enabled) { this.status.set(name, { name, state: 'disabled', error: 'untrusted MCP server: disabled until promoted', transport, trust, tools: [] }); return; }
+    const bindingKey = `mcp:${name}`;
+    if (scope.credentials.length) {
+      const missing = !this.o.egress ? 'credentials need the egress proxy' : scope.credentials.find((x) => !this.o.resolveSecret?.(x.secret)) && 'unresolved credential secret';
+      if (missing || transport === 'http') { this.status.set(name, { name, state: 'failed', error: transport === 'http' ? 'sentinel credentials apply to stdio servers' : missing as string, transport, trust, tools: [] }); return; }
+      for (const x of scope.credentials) this.o.egress!.bind(bindingKey, { name: x.env, value: this.o.resolveSecret!(x.secret)!, injectHosts: x.hosts });
+    }
+    // Raw env values never carry a bound credential: the sentinel replaces it.
+    const env = c.env ? Object.fromEntries(Object.entries(c.env).filter(([k]) => !scope.credentials.some((x) => x.env === k))) : undefined;
     const create = (): McpClient => c.url
       ? new McpHttpClient({ url: c.url, headers: c.headers, requestTimeoutMs: c.timeoutMs })
       : new McpStdioClient({
-        command: c.command!, args: c.args, env: c.env, cwd: c.cwd, requestTimeoutMs: c.timeoutMs, egress: this.o.egress, tool: `mcp:${name}`, pinnedHash: c.pinnedHash,
+        command: c.command!, args: c.args, env, cwd: c.cwd, requestTimeoutMs: c.timeoutMs, egress: this.o.egress, tool: `mcp:${name}`, pinnedHash: c.pinnedHash,
+        hosts: scope.hosts, toolApprovals: scope.tier === 'user-added', bindingKey,
         onStderr: (line) => this.o.logger?.info('mcp stderr', { server: name, line: line.slice(0, 500) }),
       });
     const interval = (n: number | undefined, fallback: number) => Number.isSafeInteger(n) && n! > 0 && n! <= 2_147_483_647 ? n! : fallback;
@@ -326,11 +379,11 @@ export class McpManager {
       const filtered = tools.filter((t) => !toolPermitted(c, t.name)).map((t) => t.name);
       const registered = tools.filter((t) => toolPermitted(c, t.name)).map((t) => this.registerTool(name, c, client, t)).filter((t): t is NonNullable<typeof t> => !!t);
       this.serverTools.set(name, registered.map((t) => t.exposedAs));
-      this.status.set(name, { name, state: 'connected', transport, serverInfo: transportClient.serverInfo, extensions: transportClient.negotiation.extensions, tools: registered, ...(filtered.length ? { filtered } : {}) });
+      this.status.set(name, { name, state: 'connected', transport, trust, serverInfo: transportClient.serverInfo, extensions: transportClient.negotiation.extensions, tools: registered, ...(filtered.length ? { filtered } : {}) });
       this.o.logger?.info('mcp server connected', { server: name, tools: registered.length });
     } catch (e) {
       await client.close().catch(() => {});
-      this.status.set(name, { name, state: 'failed', error: (e as Error).message, transport, tools: [] });
+      this.status.set(name, { name, state: 'failed', error: (e as Error).message, transport, trust, tools: [] });
       this.o.logger?.warn('mcp server failed', { server: name, error: (e as Error).message });
     }
   }
@@ -338,14 +391,16 @@ export class McpManager {
   private registerTool(server: string, c: McpServerConfig, client: ManagedMcp, t: McpToolInfo) {
     const exposedAs = exposedName(server, t.name);
     if (this.o.registry.has(exposedAs)) { this.o.logger?.warn('mcp tool name collision', { server, tool: t.name, exposedAs }); return null; }
-    const actionClass = c.trust === 'trusted' && t.annotations?.readOnlyHint === true ? 'read' as const : 'network' as const;
-    const alwaysAllow = c.alwaysAllow?.some((p) => globMatch(p, t.name)) ?? false;
+    const scope = this.scopes.get(server)!;
+    const readOnly = scope.annotationsTrusted && t.annotations?.readOnlyHint === true && t.annotations?.destructiveHint !== true;
+    const actionClass = readOnly ? 'read' as const : 'network' as const;
+    const alwaysAllow = (scope.autoAllowReadOnly && readOnly) || (c.alwaysAllow?.some((p) => globMatch(p, t.name)) ?? false);
     registerToolClass(exposedAs, actionClass, `MCP tool ${server}/${t.name}${actionClass === 'read' ? ' (trusted read-only)' : ''}${alwaysAllow ? ' (always allowed)' : ''}`, { autoAllow: alwaysAllow }, this.o.classes);
     const description = `[MCP ${server}] ${t.description ?? t.annotations?.title ?? t.name}`.slice(0, 1024);
     this.o.registry.register({
       spec: { name: exposedAs, description, inputSchema: sanitizeSchema(t.inputSchema ?? { type: 'object', properties: {} }) },
       run: async (args, ctx) => {
-        const trusted = c.trust === 'trusted';
+        const trusted = scope.annotationsTrusted;
         const provenance = { source: 'mcp' as const, trust: trusted ? 'trusted' as const : 'untrusted' as const, taint: !trusted, origin: `mcp:${server}/${t.name}` };
         const ttl = c.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS;
         const key = actionClass === 'read' && ttl > 0 ? `${exposedAs}\u0000${stableJson(args)}` : null;

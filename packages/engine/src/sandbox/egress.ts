@@ -43,10 +43,23 @@ export interface EgressContext {
   tool?: string;
   /** Task the sandbox works for; its profile decides whether an unknown host raises a `network` approval. */
   task?: string;
+  /**
+   * Exclusive network scope (MCP trust tier, §14.6): when set, only these hosts are reachable; defaults,
+   * workspace allowlists and approvals do not widen it. An empty list means no network.
+   */
+  hosts?: string[];
+  /** `user-added` tier: hosts the user approved for this tool (`net.allow --tool`) also count. */
+  toolApprovals?: boolean;
+  /** Secret-binding namespace when it is not `root`, so a server sees only its own sentinels (§14.6 credential isolation). */
+  bindingKey?: string;
 }
+
+const keyOf = (ctx: EgressContext) => ctx.bindingKey ?? ctx.root;
 
 export interface EgressPolicy {
   isAllowed(host: string, ctx: EgressContext): boolean;
+  /** Host approved for exactly `ctx.tool` (no defaults, no workspace rows); widens a `toolApprovals` MCP scope. */
+  isToolAllowed?(host: string, ctx: EgressContext): boolean;
   /** Host not on any allowlist: ask the user (true = allow this connection, false = user denied, null = nobody to ask). */
   ask?(info: { host: string; port: number; method: string }, ctx: EgressContext): Promise<boolean | null>;
   onDenied(info: { host: string; port: number; method: string; reason: string }, ctx: EgressContext): void;
@@ -158,7 +171,7 @@ export class EgressProxy {
   /** Swap sentinels allowed for `host`; null (and an exfil alert) when any other sentinel is present. */
   private substitute(s: string, host: string, where: string, ctx: EgressContext): string | null {
     let out = s;
-    for (const b of this.bindingsFor(ctx.root)) {
+    for (const b of this.bindingsFor(keyOf(ctx))) {
       if (!out.includes(b.sentinel)) continue;
       if (!b.injectHosts.includes(host)) { this.policy.onExfil?.({ secret: b.name, host, where }, ctx); return null; }
       out = out.split(b.sentinel).join(b.value);
@@ -195,7 +208,7 @@ export class EgressProxy {
         if (s === null) { deny(); return; }
         body = Buffer.from(s, 'utf8');
       } else if (body.length) {
-        const foreign = this.bindingsFor(ctx.root).find((b) => !b.injectHosts.includes(host) && body.includes(b.sentinel));
+        const foreign = this.bindingsFor(keyOf(ctx)).find((b) => !b.injectHosts.includes(host) && body.includes(b.sentinel));
         if (foreign) { this.policy.onExfil?.({ secret: foreign.name, host, where: 'body' }, ctx); deny(); return; }
       }
       if (body.length || !['GET', 'HEAD'].includes(req.method ?? 'GET')) headers['content-length'] = String(body.length);
@@ -236,7 +249,11 @@ export class EgressProxy {
     if (!host) reason = 'bad target';
     else if (isIP(host) && isBlockedAddress(host)) reason = 'private address';
     else if (port !== 443 && port !== 80) reason = `port ${port} not allowed`;
-    else if (!this.policy.isAllowed(host, ctx) && !this.intercepts(host, ctx.root)) {
+    else if (ctx.hosts) {
+      const h = host.toLowerCase();
+      if (!ctx.hosts.includes(h) && !(ctx.toolApprovals && ctx.tool && this.policy.isToolAllowed?.(h, ctx))) reason = 'host outside MCP trust-tier network scope';
+    }
+    else if (!this.policy.isAllowed(host, ctx) && !this.intercepts(host, keyOf(ctx))) {
       reason = 'host not on allowlist';
       if (this.policy.ask && !isIP(host)) {
         const approved = await this.policy.ask({ host, port, method }, ctx).catch(() => false);
@@ -257,7 +274,7 @@ export class EgressProxy {
       client.end(`HTTP/1.1 403 Forbidden\r\nX-Helix-Egress: denied\r\nContent-Type: text/plain\r\n\r\nhelix egress denied: ${host} (${denied})\n`);
       return;
     }
-    if (this.intercepts(host, ctx.root)) { this.intercept(host, port, client, head, ctx); return; }
+    if (this.intercepts(host, keyOf(ctx))) { this.intercept(host, port, client, head, ctx); return; }
     const upstream = connect({ host, port, lookup: safeLookup as never });
     upstream.once('connect', () => {
       client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
@@ -280,7 +297,7 @@ export class EgressProxy {
     const denied = await this.check(host, port, req.method ?? 'GET', ctx);
     if (res.destroyed) return;
     if (denied) { res.writeHead(403, { 'X-Helix-Egress': 'denied', 'Content-Type': 'text/plain' }).end(`helix egress denied: ${host} (${denied})\n`); return; }
-    const leaked = this.bindingsFor(ctx.root).find((b) => (req.url ?? '').includes(b.sentinel) || req.rawHeaders.some((h) => h.includes(b.sentinel)));
+    const leaked = this.bindingsFor(keyOf(ctx)).find((b) => (req.url ?? '').includes(b.sentinel) || req.rawHeaders.some((h) => h.includes(b.sentinel)));
     if (leaked) {
       this.policy.onExfil?.({ secret: leaked.name, host, where: 'plain http' }, ctx);
       res.writeHead(403, { 'X-Helix-Egress': 'secret-blocked', 'Content-Type': 'text/plain' }).end(`helix: secrets are never sent over plain http (${host})\n`);
@@ -296,7 +313,7 @@ export class EgressProxy {
     req.on('end', () => {
       if (size > MAX_SCANNED_BODY) { res.writeHead(413).end('helix: request body too large for the egress proxy\n'); return; }
       const body = Buffer.concat(chunks);
-      const inBody = this.bindingsFor(ctx.root).find((b) => body.includes(b.sentinel));
+      const inBody = this.bindingsFor(keyOf(ctx)).find((b) => body.includes(b.sentinel));
       if (inBody) {
         this.policy.onExfil?.({ secret: inBody.name, host, where: 'plain http body' }, ctx);
         res.writeHead(403, { 'X-Helix-Egress': 'secret-blocked', 'Content-Type': 'text/plain' }).end(`helix: secrets are never sent over plain http (${host})\n`);

@@ -163,6 +163,7 @@ export class Engine {
     this.net = new NetPolicy({ db: this.db, bus: this.bus, workspaceId: (root) => this.runtime.workspaceFor(root).id, timeoutMs: opts.netApprovalTimeoutMs });
     this.egress = new EgressProxy({
       isAllowed: (host, ctx) => this.net.isAllowed(host, ctx),
+      isToolAllowed: (host, ctx) => this.net.isToolAllowed(host, ctx),
       ask: (info, ctx) => this.net.ask(info, ctx),
       onDenied: (info, ctx) => {
         const attribution = { sandbox: ctx.sandboxId, ...(ctx.tool ? { tool: ctx.tool } : {}), ...(ctx.task ? { task: ctx.task } : {}) };

@@ -128,6 +128,12 @@ export interface McpStdioOptions {
   tool?: string;
   /** `sha256:<hex>` from {@link serverDigest}; checked before every launch (first start, restart, idle wake). */
   pinnedHash?: string;
+  /** Exclusive network scope from the server's trust tier (§14.6); `[]` = no network. Undefined keeps the per-tool allowlist. */
+  hosts?: string[];
+  /** Per-tool user approvals also widen `hosts` (`user-added` tier). */
+  toolApprovals?: boolean;
+  /** Egress secret namespace holding only this server's bound sentinels; defaults to a fresh empty one. */
+  bindingKey?: string;
 }
 
 export class McpStdioClient {
@@ -162,7 +168,7 @@ export class McpStdioClient {
       const actual = serverDigest(this.o.command, this.o.args, root);
       if (actual !== this.o.pinnedHash) throw new McpPinMismatchError(`MCP server binary hash ${actual} differs from registration pin; re-approval required`);
     }
-    this.sandbox = new LocalSandbox(`mcp-${randomUUID()}`, root, { roPaths, egress: this.o.egress, egressScope: { ws: 'engine', tool: this.o.tool } });
+    this.sandbox = new LocalSandbox(`mcp-${randomUUID()}`, root, { roPaths, egress: this.o.egress, egressScope: { ws: 'engine', tool: this.o.tool, hosts: this.o.hosts, toolApprovals: this.o.toolApprovals, bindingKey: this.o.bindingKey ?? `mcp-client:${randomUUID()}` } });
     if (this.sandbox.isolation !== 'full') throw new SandboxUnavailableError('MCP stdio requires full per-server filesystem and network isolation');
     const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
     const command = 'exec ' + [this.o.command, ...(this.o.args ?? [])].map(quote).join(' ');

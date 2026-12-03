@@ -385,6 +385,7 @@ export class LocalSandbox {
   private readonly hostBridgeDir: string | null = null;
   private readonly egressOn: boolean = false;
   private readonly egress?: EgressProxy;
+  private readonly bindingKey?: string;
 
   private readonly trace?: SpanRunner;
   /** Per-sandbox cgroup (R1.8): limits, per-command leaves, freeze (suspend) and whole-tree kill. Null without delegation. */
@@ -400,7 +401,7 @@ export class LocalSandbox {
   private readonly idleSuspendMs: number;
   private idleTimer: NodeJS.Timeout | null = null;
 
-  constructor(id: string, root: string, opts: { lightMode?: boolean; roPaths?: string[]; egress?: EgressProxy; egressScope?: Pick<EgressContext, 'ws' | 'tool' | 'task'>; wsl?: WslConfig | null; backend?: SandboxBackend; trace?: SpanRunner; limits?: SandboxLimits; idleSuspendMs?: number } = {}) {
+  constructor(id: string, root: string, opts: { lightMode?: boolean; roPaths?: string[]; egress?: EgressProxy; egressScope?: Pick<EgressContext, 'ws' | 'tool' | 'task' | 'hosts' | 'toolApprovals' | 'bindingKey'>; wsl?: WslConfig | null; backend?: SandboxBackend; trace?: SpanRunner; limits?: SandboxLimits; idleSuspendMs?: number } = {}) {
     this.id = id;
     this.trace = opts.trace;
     this.root = realpathSync(resolve(root));
@@ -447,6 +448,7 @@ export class LocalSandbox {
     if (opts.egress && this.hostBridgeDir) {
       this.egressOn = true;
       this.egress = opts.egress;
+      this.bindingKey = opts.egressScope?.bindingKey;
       const ca = opts.egress.caFor(id).cert;
       const system = SYSTEM_CA_BUNDLES.find((p) => existsSync(p));
       writeFileSync(join(this.hostBridgeDir, 'helix-ca.pem'), ca);
@@ -875,7 +877,7 @@ export class LocalSandbox {
       Object.assign(env, { SSL_CERT_FILE: bundle, CURL_CA_BUNDLE: bundle, REQUESTS_CA_BUNDLE: bundle, GIT_SSL_CAINFO: bundle, NODE_EXTRA_CA_CERTS: `${this.bridgeDir}/helix-ca.pem` });
     }
     for (const [k, v] of Object.entries(extra)) if (!secrets.has(k)) env[k] = v;
-    if (this.egress) Object.assign(env, this.egress.sentinelEnv(this.root));
+    if (this.egress) Object.assign(env, this.egress.sentinelEnv(this.bindingKey ?? this.root));
     if (this.wsl) {
       delete env.PATH;
       env.WSLENV = wslEnvList(Object.keys(env));
