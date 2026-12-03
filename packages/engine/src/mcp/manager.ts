@@ -8,6 +8,8 @@ import { McpStdioClient, type McpCallResult, type McpToolInfo } from './client.t
 import { McpHttpClient } from './http.ts';
 import type { EgressProxy } from '../sandbox/egress.ts';
 
+import { ManagedMcp } from './lifecycle.ts';
+
 type McpClient = McpStdioClient | McpHttpClient;
 
 /**
@@ -44,6 +46,8 @@ export interface McpServerConfig {
   trust?: 'trusted' | 'untrusted';
   enabled?: boolean;
   timeoutMs?: number;
+  healthIntervalMs?: number;
+  idleTtlMs?: number;
 }
 
 export interface McpServerStatus {
@@ -54,6 +58,7 @@ export interface McpServerStatus {
   transport?: 'stdio' | 'http';
   tools: Array<{ name: string; exposedAs: string; actionClass: 'read' | 'network'; alwaysAllow?: boolean; description?: string }>;
   filtered?: string[];
+  extensions?: Record<string, object>;
 }
 
 export interface McpConfigFile {
@@ -132,7 +137,7 @@ export function formatResult(r: McpCallResult): string {
 }
 
 export class McpManager {
-  private readonly clients = new Map<string, McpClient>();
+  private readonly clients = new Map<string, ManagedMcp>();
   private readonly status = new Map<string, McpServerStatus>();
   private readonly configs = new Map<string, McpServerConfig>();
   private toolSearchThreshold = DEFAULT_TOOL_SEARCH_THRESHOLD;
@@ -178,7 +183,9 @@ export class McpManager {
     const all = this.list().flatMap((s) => s.tools.map((t) => t.exposedAs));
     if (all.length <= this.toolSearchThreshold) return;
     for (const name of all) this.o.registry.defer(name);
-    if (!this.o.registry.has(TOOL_SEARCH)) this.o.registry.register(toolSearchTool(this.o.registry));
+    if (!this.o.registry.has(TOOL_SEARCH)) this.o.registry.register(toolSearchTool(this.o.registry, async hits => {
+      await Promise.all([...this.serverTools].filter(([, names]) => names.some(name => hits.has(name))).map(([server]) => this.clients.get(server)?.wake()));
+    }));
     this.o.logger?.info('mcp tool search enabled', { tools: all.length, threshold: this.toolSearchThreshold });
   }
 
@@ -284,20 +291,28 @@ export class McpManager {
     this.configs.set(name, c);
     const transport = c.url ? 'http' as const : 'stdio' as const;
     if (!c.command && !c.url) { this.status.set(name, { name, state: 'failed', error: 'missing command or url', transport, tools: [] }); return; }
-    const client: McpClient = c.url
+    const create = (): McpClient => c.url
       ? new McpHttpClient({ url: c.url, headers: c.headers, requestTimeoutMs: c.timeoutMs })
       : new McpStdioClient({
         command: c.command!, args: c.args, env: c.env, cwd: c.cwd, requestTimeoutMs: c.timeoutMs, egress: this.o.egress, tool: `mcp:${name}`,
         onStderr: (line) => this.o.logger?.info('mcp stderr', { server: name, line: line.slice(0, 500) }),
       });
+    const interval = (n: number | undefined, fallback: number) => Number.isSafeInteger(n) && n! > 0 && n! <= 2_147_483_647 ? n! : fallback;
+    const client = new ManagedMcp(create, { healthMs: interval(c.healthIntervalMs, 30_000), idleMs: interval(c.idleTtlMs, 300_000), backoffMs: 1000,
+      changed: (state, error) => {
+        const s = this.status.get(name);
+        if (s) { s.state = state; s.error = error; }
+        if (state === 'disabled') this.o.audit?.('mcp.server_disabled', { server: name, reason: 'restart limit' });
+      },
+    });
     try {
-      await client.connect();
-      const tools = client.capabilities && !('tools' in client.capabilities) ? [] : await client.listTools();
+      const transportClient = await client.start();
+      const tools = client.tools;
       this.clients.set(name, client);
       const filtered = tools.filter((t) => !toolPermitted(c, t.name)).map((t) => t.name);
       const registered = tools.filter((t) => toolPermitted(c, t.name)).map((t) => this.registerTool(name, c, client, t)).filter((t): t is NonNullable<typeof t> => !!t);
       this.serverTools.set(name, registered.map((t) => t.exposedAs));
-      this.status.set(name, { name, state: 'connected', transport, serverInfo: client.serverInfo, tools: registered, ...(filtered.length ? { filtered } : {}) });
+      this.status.set(name, { name, state: 'connected', transport, serverInfo: transportClient.serverInfo, extensions: transportClient.negotiation.extensions, tools: registered, ...(filtered.length ? { filtered } : {}) });
       this.o.logger?.info('mcp server connected', { server: name, tools: registered.length });
     } catch (e) {
       await client.close().catch(() => {});
@@ -306,7 +321,7 @@ export class McpManager {
     }
   }
 
-  private registerTool(server: string, c: McpServerConfig, client: McpClient, t: McpToolInfo) {
+  private registerTool(server: string, c: McpServerConfig, client: ManagedMcp, t: McpToolInfo) {
     const exposedAs = exposedName(server, t.name);
     if (this.o.registry.has(exposedAs)) { this.o.logger?.warn('mcp tool name collision', { server, tool: t.name, exposedAs }); return null; }
     const actionClass = c.trust === 'trusted' && t.annotations?.readOnlyHint === true ? 'read' as const : 'network' as const;
@@ -326,7 +341,6 @@ export class McpManager {
           return { ...hit.out, summary: `${hit.out.summary} (cached)`, provenance };
         }
         if (key) this.cacheStats.misses++;
-        if (!client.running) return { content: `MCP server '${server}' is not running`, isError: true, provenance };
         const r = await client.callTool(t.name, args, ctx.signal);
         const isError = r.isError === true;
         const norm = this.normalize(formatResult(r), c.maxResultChars ?? DEFAULT_MAX_RESULT_CHARS, isError);
@@ -434,7 +448,7 @@ export function searchTools(specs: Array<{ name: string; description: string }>,
     .slice(0, limit);
 }
 
-function toolSearchTool(registry: ToolRegistry) {
+function toolSearchTool(registry: ToolRegistry, wake: (hits: Set<string>) => Promise<void>) {
   return {
     spec: {
       name: TOOL_SEARCH,
@@ -443,6 +457,7 @@ function toolSearchTool(registry: ToolRegistry) {
     },
     run: async (args: Record<string, unknown>) => {
       const hits = searchTools(registry.deferredSpecs(), String(args.query), typeof args.limit === 'number' ? args.limit : 8);
+      await wake(new Set(hits.map(h => h.name)));
       if (!hits.length) return { content: `No MCP tools match '${String(args.query)}'.`, summary: `tool_search: 0 matches` };
       return {
         content: `${hits.map((h) => `- ${h.name}: ${h.description.slice(0, 200)}`).join('\n')}\nThese tools are now available to call.`,
