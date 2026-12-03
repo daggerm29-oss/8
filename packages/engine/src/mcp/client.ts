@@ -46,6 +46,15 @@ export function serverPackageRoots(command: string, args: string[] = [], sandbox
  * `notifications/initialized`, paginated `tools/list`, `tools/call`. Streamable HTTP lands next (§14.2).
  */
 export const MCP_PROTOCOL_VERSION = '2025-06-18';
+export const MODERN_VERSION = '2026-07-28';
+
+class McpRpcError extends Error {
+  readonly code: number;
+  constructor(code: number, message: string) {
+    super(`MCP error ${code}: ${message}`);
+    this.code = code;
+  }
+}
 
 export interface McpToolInfo {
   name: string;
@@ -82,6 +91,7 @@ export class McpStdioClient {
   private nextId = 1;
   private readonly pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
   private exited = false;
+  private modern = false;
   serverInfo?: { name?: string; version?: string };
   capabilities?: Record<string, unknown>;
 
@@ -115,6 +125,20 @@ export class McpStdioClient {
     });
     createInterface({ input: proc.stdout! }).on('line', (line) => this.onLine(line));
     createInterface({ input: proc.stderr! }).on('line', (line) => this.o.onStderr?.(line));
+    this.modern = true;
+    let discovery: { supportedVersions: string[]; capabilities?: Record<string, unknown>; serverInfo?: { name?: string; version?: string } } | undefined;
+    try {
+      discovery = await this.request('server/discover', {}, AbortSignal.timeout(Math.min(2000, this.o.requestTimeoutMs ?? 2000)));
+    } catch (error) {
+      if (this.exited || (error instanceof McpRpcError && error.code === -32022)) throw error;
+      this.modern = false;
+    }
+    if (this.modern) {
+      if (!Array.isArray(discovery?.supportedVersions) || !discovery.supportedVersions.includes(MODERN_VERSION)) throw new Error('No mutually supported modern MCP version');
+      this.serverInfo = discovery.serverInfo;
+      this.capabilities = discovery.capabilities ?? {};
+      return;
+    }
     const init = await this.request<{ protocolVersion: string; capabilities?: Record<string, unknown>; serverInfo?: { name?: string; version?: string } }>('initialize', {
       protocolVersion: MCP_PROTOCOL_VERSION,
       capabilities: {},
@@ -132,14 +156,14 @@ export class McpStdioClient {
     try { msg = JSON.parse(trimmed); } catch { this.o.onStderr?.(`[non-JSON stdout] ${trimmed.slice(0, 200)}`); return; }
     if (msg.method !== undefined) {
       // Server→client requests (sampling, roots, elicitation) are not supported yet: answer with method-not-found.
-      if (msg.id !== undefined) this.write({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `client does not support ${msg.method}` } });
+      if (!this.modern && msg.id !== undefined) this.write({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `client does not support ${msg.method}` } });
       return;
     }
     const p = typeof msg.id === 'number' ? this.pending.get(msg.id) : undefined;
     if (!p) return;
     this.pending.delete(msg.id as number);
     clearTimeout(p.timer);
-    if (msg.error) p.reject(new Error(`MCP error ${msg.error.code}: ${msg.error.message}`));
+    if (msg.error) p.reject(new McpRpcError(msg.error.code, msg.error.message));
     else p.resolve(msg.result);
   }
 
@@ -168,7 +192,13 @@ export class McpStdioClient {
         try { this.notify('notifications/cancelled', { requestId: id, reason: 'aborted' }); } catch { /* server gone */ }
         reject(new Error('aborted'));
       }, { once: true });
-      try { this.write({ jsonrpc: '2.0', id, method, ...(params === undefined ? {} : { params }) }); }
+      const fields = (params ?? {}) as Record<string, unknown>;
+      const wireParams = this.modern ? { ...fields, _meta: { ...(fields._meta as Record<string, unknown>),
+        'io.modelcontextprotocol/protocolVersion': MODERN_VERSION,
+        'io.modelcontextprotocol/clientInfo': { name: 'helix-engine', version: '0.1.0' },
+        'io.modelcontextprotocol/clientCapabilities': {},
+      } } : params;
+      try { this.write({ jsonrpc: '2.0', id, method, ...(wireParams === undefined ? {} : { params: wireParams }) }); }
       catch (e) { clearTimeout(timer); this.pending.delete(id); reject(e as Error); }
     });
   }
