@@ -184,6 +184,8 @@ export const Methods = {
   ptyOpen: 'pty.open',
   ptyWrite: 'pty.write',
   ptyKill: 'pty.kill',
+  /* F-TRM-1 history: commands + exit codes from PTYs and terminal.run, full-text searchable */
+  terminalHistory: 'terminal.history',
   /* F-SBX-3 egress allowlist */
   egressAllow: 'egress.allow',
   egressList: 'egress.list',

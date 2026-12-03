@@ -45,6 +45,7 @@ import type { Lang } from './index/extract.ts';
 import { parseDiagnostics } from './diagnostics/parsers.ts';
 import { DepGate } from './policy/depgate.ts';
 import { listProblems, recordBrowserProblems, recordTerminalProblems } from './workspace/problems.ts';
+import { TerminalHistory, openTerminal, type Terminal } from './terminal/history.ts';
 import { desktopAsset } from './workspace/desktop-assets.ts';
 import { getWorkbenchSettings, setWorkbenchSettings, searchWorkbench } from './workspace/workbench.ts';
 import { startReaper } from './sandbox/reaper.ts';
@@ -107,6 +108,7 @@ export class Engine {
   readonly id = prefixedId('eng');
   readonly home: string;
   readonly db: Db;
+  readonly termHistory: TerminalHistory;
   readonly bus: EventBus;
   readonly tracer: Tracer;
   readonly logger: Logger;
@@ -142,6 +144,7 @@ export class Engine {
     const env = opts.env ?? process.env;
     this.logger = new Logger({ dir: join(this.home, 'logs'), stderr: false, bindings: { engine: this.id } });
     this.db = new Db(join(this.home, 'engine.sqlite'));
+    this.termHistory = new TerminalHistory(this.db);
     this.bus = new EventBus(this.db);
     this.tracer = new Tracer(this.db, { otlpEndpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT ?? null, logger: this.logger });
     this.blobs = new BlobStore(join(this.home, 'blobs'), this.db);
@@ -466,6 +469,7 @@ export class Engine {
       const ctrl = new AbortController();
       runs.set(runId, ctrl);
       this.logger.info('terminal.run', { runId, cwd: p.cwd ?? '.', command: p.command.slice(0, 200) });
+      const startedAt = new Date().toISOString();
       try {
         const r = await sbx.exec(p.command, {
           cwd: p.cwd, timeoutMs: Math.min(Math.max(Number(p.timeoutMs) || 120_000, 1000), 600_000), maxOutputBytes: 1024 * 1024, signal: ctrl.signal,
@@ -473,6 +477,10 @@ export class Engine {
         });
         const ws = this.runtime.workspaceFor(sbx.root);
         const diagnostics = recordTerminalProblems(this.db, ws.id, p.command, `${r.stdout}\n${r.stderr}`);
+        this.termHistory.record({
+          ws: ws.id, terminal: runId, kind: 'user', label: 'run', command: p.command, exitCode: r.exitCode, cwd: p.cwd ?? '.',
+          startedAt, endedAt: new Date().toISOString(), output: `${r.stdout}\n${r.stderr}`.slice(-4096),
+        });
         this.bus.publish({ topic: 'workspace.problems_updated', ws: ws.id, data: { diagnostics }, persist: 'log' });
         return { runId, exitCode: r.exitCode, signal: r.signal, timedOut: r.timedOut, truncated: r.truncated, durationMs: r.durationMs, killed: ctrl.signal.aborted, sandbox: sbx.info() };
       } finally { runs.delete(runId); }
@@ -570,17 +578,18 @@ export class Engine {
     peer.handle(Methods.gitStageAll, guard<{ workspacePath: string }>((p) => gitStageAll(this.knownWorkspace(p.workspacePath))));
     peer.handle(Methods.gitCommit, guard<{ workspacePath: string; message: string }>((p) => this.runtime.commit(this.knownWorkspace(p.workspacePath), p.message)));
 
-    const ptys = new Map<string, ReturnType<LocalSandbox['pty']>>();
+    const ptys = new Map<string, Terminal>();
     peer.onClose(() => { ptys.forEach((p) => p.kill()); ptys.clear(); });
     peer.handle(Methods.ptyOpen, guard<{ workspacePath: string; cols?: number; rows?: number; cwd?: string }>((p) => {
       if (ptys.size >= 4) throw new Error('too many open terminals (max 4 per connection)');
       const sbx = this.terminalSandbox(this.knownWorkspace(p.workspacePath));
+      const ws = this.runtime.workspaceFor(sbx.root);
       const ptyId = prefixedId('pty');
-      const handle = sbx.pty({
-        cols: p.cols, rows: p.rows, cwd: p.cwd,
-        onData: (data) => peer.notify(Notifications.ptyOutput, { ptyId, data }),
+      const handle = openTerminal(sbx, this.termHistory, {
+        ws: ws.id, kind: 'user', label: `user ${ptys.size + 1}`, cols: p.cols, rows: p.rows, cwd: p.cwd,
         onExit: (exitCode) => { ptys.delete(ptyId); peer.notify(Notifications.ptyExit, { ptyId, exitCode }); this.logger.info('pty.exit', { ptyId, exitCode }); },
       });
+      handle.watch((data) => peer.notify(Notifications.ptyOutput, { ptyId, data }));
       ptys.set(ptyId, handle);
       this.logger.info('pty.open', { ptyId, workspace: p.workspacePath });
       return { ptyId, sandbox: sbx.info() };
@@ -589,8 +598,13 @@ export class Engine {
       const h = ptys.get(p.ptyId);
       if (!h) throw new Error(`no such terminal: ${p.ptyId}`);
       if (typeof p.data !== 'string' || p.data.length > 64 * 1024) throw new Error('data must be a string up to 64 KiB');
-      h.write(p.data);
+      h.write(p.data, 'user');
       return { ok: true };
+    }));
+    peer.handle(Methods.terminalHistory, guard<{ workspacePath: string; query?: string; kind?: 'agent' | 'user'; failed?: boolean; limit?: number }>((p) => {
+      const ws = this.runtime.workspaceFor(this.knownWorkspace(p.workspacePath));
+      const limit = Math.min(Math.max(Math.floor(Number(p.limit) || 50), 1), 500);
+      return { commands: this.termHistory.search(ws.id, String(p.query ?? ''), { kind: p.kind === 'agent' || p.kind === 'user' ? p.kind : undefined, failed: !!p.failed, limit }) };
     }));
     peer.handle(Methods.ptyKill, guard<{ ptyId: string }>((p) => {
       const h = ptys.get(p.ptyId);

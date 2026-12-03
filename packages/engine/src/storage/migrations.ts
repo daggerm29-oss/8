@@ -147,4 +147,15 @@ export const MIGRATIONS: string[] = [
   CREATE TABLE idx_sem_vectors (ws TEXT NOT NULL, path TEXT NOT NULL, start_line INTEGER NOT NULL, end_line INTEGER NOT NULL, symbol TEXT NOT NULL, model TEXT NOT NULL, hash TEXT NOT NULL);
   CREATE INDEX idx_sem_vectors_path ON idx_sem_vectors(ws, path, model);
   `,
+  /* v13: R1.27 terminal history (F-TRM-1, §19.2). One row per finished shell command, FTS over command + output tail. */ `
+  CREATE TABLE term_commands (
+    id INTEGER PRIMARY KEY, ws TEXT NOT NULL, terminal TEXT NOT NULL, kind TEXT NOT NULL, label TEXT NOT NULL,
+    command TEXT NOT NULL, exit_code INTEGER, cwd TEXT, started_at TEXT NOT NULL, ended_at TEXT NOT NULL, output TEXT NOT NULL
+  );
+  CREATE INDEX term_commands_ws ON term_commands(ws, id);
+  CREATE VIRTUAL TABLE term_fts USING fts5(command, output, content = 'term_commands', content_rowid = 'id', tokenize = 'unicode61');
+  CREATE TRIGGER term_commands_ai AFTER INSERT ON term_commands BEGIN
+    INSERT INTO term_fts(rowid, command, output) VALUES (NEW.id, NEW.command, NEW.output);
+  END;
+  `,
 ];

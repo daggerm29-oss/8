@@ -1039,13 +1039,13 @@ export class LocalSandbox {
    * same contained `bash -i` as `exec` (same namespaces, scrubbed env), so no native module is needed.
    * Limitation: size is fixed at open (no live resize through `script`).
    */
-  pty(opts: { cols?: number; rows?: number; cwd?: string; onData: (data: string) => void; onExit: (exitCode: number | null) => void }): { pid: number | undefined; write(data: string): void; kill(): void } {
+  pty(opts: { cols?: number; rows?: number; cwd?: string; shellInit?: string; onData: (data: string) => void; onExit: (exitCode: number | null) => void }): { pid: number | undefined; write(data: string): void; kill(): void } {
     if (this.destroyed) throw new Error(`sandbox ${this.id} is destroyed`);
     this.resume();
     const cwd = this.resolvePath(opts.cwd ?? '.', 'read');
     const cols = Math.min(Math.max(Math.floor(Number(opts.cols) || 100), 20), 500);
     const rows = Math.min(Math.max(Math.floor(Number(opts.rows) || 30), 5), 200);
-    const shell = `${this.limitPrefix()}${this.prelude(this.egressOn)}stty rows ${rows} cols ${cols} 2>/dev/null; export PS1='helix:\\W\\$ '; exec bash --noprofile --norc -i`;
+    const shell = `${this.limitPrefix()}${this.prelude(this.egressOn)}stty rows ${rows} cols ${cols} 2>/dev/null; export PS1='helix:\\W\\$ '; ${opts.shellInit ? `${opts.shellInit}; ` : ''}exec bash --noprofile --norc -i`;
     // No --pid here: as PID-namespace init the shell never owns the PTY's foreground group, so Ctrl-C is lost.
     // /proc stays unmounted, so host processes remain invisible.
     const ptyEnv = this.env();
