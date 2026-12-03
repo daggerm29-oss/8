@@ -27,6 +27,10 @@ export interface CacheHint {
 
 export type Part =
   | { type: 'text'; text: string; cache?: CacheHint; opaque?: ProviderOpaque }
+  /** Inline image (e.g. a preview screenshot). `data` is base64; `ref` is the blob it was read from, when any. */
+  | { type: 'image'; mime: string; data: string; ref?: string; detail?: 'low' | 'high' }
+  /** Inline document such as a PDF. `data` is base64. */
+  | { type: 'file'; mime: string; data: string; ref?: string }
   | { type: 'tool_call'; id: string; name: string; args: unknown; opaque?: ProviderOpaque }
   | { type: 'tool_result'; callId: string; name: string; content: string; isError?: boolean; provenance: Provenance; dataRef?: string }
   | { type: 'reasoning'; summary?: string; opaque?: ProviderOpaque };
@@ -192,7 +196,15 @@ export interface ProviderAdapter {
   normalizeError(error: unknown): ProviderError;
   /** Re-derive normalized usage from the raw provider usage metadata (`Usage.raw`), for ledger reconciliation (§29.6). */
   normalizeUsage?(raw: unknown): Usage;
+  /**
+   * Check a key before it is stored (F-MDL-2 AC1). Throws `ProviderError` kind `auth` when the provider rejects it;
+   * resolves `'unverified'` when the provider could not be reached.
+   */
+  validateKey?(auth: AuthContext): Promise<'valid' | 'unverified'>;
 }
+
+/** Fixed per-image token charge used by the estimator (Gemini bills a ≤384px tile as 258 tokens). */
+export const IMAGE_TOKEN_ESTIMATE = 258;
 
 /** Deterministic estimator used when a provider has no exact counting API (~4 chars per token). */
 export function estimateTokens(req: Pick<ModelRequest, 'system' | 'messages' | 'tools'>): number {
@@ -203,6 +215,8 @@ export function estimateTokens(req: Pick<ModelRequest, 'system' | 'messages' | '
       else if (p.type === 'tool_call') chars += p.name.length + JSON.stringify(p.args ?? null).length;
       else if (p.type === 'tool_result') chars += p.content.length + p.name.length;
       else if (p.type === 'reasoning') chars += (p.summary ?? '').length;
+      else if (p.type === 'image') chars += IMAGE_TOKEN_ESTIMATE * 4;
+      else if (p.type === 'file') chars += Math.ceil(p.data.length * 0.75);
     }
     chars += 8;
   }

@@ -509,9 +509,11 @@ export class Engine {
     }));
 
     peer.handle(Methods.vaultStatus, guard(() => this.vault.status()));
-    peer.handle(Methods.vaultSetKey, guard<{ provider: string; key: string }>((p) => {
+    peer.handle(Methods.vaultSetKey, guard<{ provider: string; key: string }>(async (p) => {
+      const key = typeof p.key === 'string' ? p.key.trim() : '';
+      const validation = key ? await this.gateway.validateKey(p.provider, key) : 'unverified';
       this.vault.setProviderKey(p.provider, p.key);
-      this.bus.publish({ topic: 'vault.key_set', ws: 'engine', data: { provider: p.provider, store: this.vault.keychain.kind }, persist: 'audit' });
+      this.bus.publish({ topic: 'vault.key_set', ws: 'engine', data: { provider: p.provider, store: this.vault.keychain.kind, validation }, persist: 'audit' });
       return { ok: true, provider: p.provider, source: this.vault.keySource(p.provider) };
     }));
     peer.handle(Methods.vaultDeleteKey, guard<{ provider: string }>((p) => {

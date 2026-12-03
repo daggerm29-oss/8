@@ -150,6 +150,13 @@ export class ModelGateway {
     return a;
   }
 
+  /** Ask the provider to accept `key` before it is stored; rejects with `ProviderError` kind `auth` (F-MDL-2 AC1). */
+  async validateKey(provider: string, key: string): Promise<'valid' | 'unverified'> {
+    const adapter = this.adapters.get(provider);
+    if (!adapter?.validateKey) return 'unverified';
+    return adapter.validateKey({ ...this.vault.providerAuth(provider), apiKey: key });
+  }
+
   providers(): Array<{ id: string; configured: boolean; defaultModel: string }> {
     return [...this.adapters.values()].filter((a) => a.id !== 'replay').map((a) => ({ id: a.id, configured: this.vault.isConfigured(a.id), defaultModel: a.defaultModel }));
   }
