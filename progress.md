@@ -70,6 +70,6 @@
 
 ## Last session (overwrite each session, max 5 lines)
 
-- PR #23: R1.31 stdio increment only; R1.23 already evidenced. No new roadmap ticks or requirement status changes. R1.15 Accept exited 2: missing `evals/hts-lite/manifest.json`.
-- Full engine suite once: `cd packages/engine && node --disable-warning=ExperimentalWarning --test --test-concurrency=1 "test/**/*.test.ts"` → 253/274 passed, 13 failed, 8 skipped. One MCP compatibility failure fixed at c53d479 (focused rerun 2/2; typecheck clean).
-- Other 12 failures: sandbox-conformance (8) and sandbox-lifecycle (4), including unavailable Docker, cgroup delegation and an orphan-process assertion. Not verified fixed. Safe to merge: no.
+- PR #23: R1.31 partial, no new roadmap ticks. The conformance command passed 6/6 and TypeScript passed at d80deb2. The scope resolver is tested; per-workspace tool exposure, dispatch and approval isolation are not yet wired.
+- Full engine suite once (started at 30df6cd): `cd packages/engine && node --disable-warning=ExperimentalWarning --test --test-concurrency=1 "test/**/*.test.ts"` → 257/277 passed, 12 failed, 8 skipped. Later scope and header increments received focused checks, not a second full run.
+- Failures: sandbox-conformance (8) and sandbox-lifecycle (4); Docker daemon unavailable, cgroup v2 not delegated, and orphan cleanup assertion failed. Safe to merge: no.
