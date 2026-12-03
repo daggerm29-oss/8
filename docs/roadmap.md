@@ -284,8 +284,9 @@ Terminal and Git
 - [x] **R1.29 Shadow git checkpoints** (F-GIT-2, FR-17, PERF-11) [§20.3] — shadow git object store per step; create ≤ 200 ms, restore ≤ 1 s for 1k files.
   - Accept [A-local]: `node --test test/shadow-git.test.ts` → each step writes a commit to a shadow git object store outside the user repo; on 1k files create p95 ≤ 200 ms and restore p95 ≤ 1 s; user repo history untouched
   - Evidence: `node --test test/shadow-git.test.ts` → pass 2/2 (1000 files: create p95 62.3 ms, restore p95 65.8 ms; per-step shadow.git commits; user history untouched; also ok 239/240 on CI run 47084960025); commit 208a3a8
-- [ ] **R1.30 Git safeguards completion** (F-GIT-5, SEC-7, FR-29) [§20.6] — history-rewrite, protected-branch, large-deletion, `reset --hard`, and remote-branch-deletion guards; secret scan before commit and push; same rules for agents and CLI.
+- [x] **R1.30 Git safeguards completion** (F-GIT-5, SEC-7, FR-29) [§20.6] — history-rewrite, protected-branch, large-deletion, `reset --hard`, and remote-branch-deletion guards; secret scan before commit and push; same rules for agents and CLI.
   - Accept [A-local]: `node --test test/git-safeguards.test.ts` → force-push, push to protected branch, `reset --hard`, remote branch delete, history rewrite, and deleting > 50 files each need approval for agents and CLI; a staged fake AWS key blocks commit and push with the finding
+  - Evidence: `node --test test/git-safeguards.test.ts` → pass 4/4 (agents via policy + real agent run, CLI via spawned `helix git`; all 6 ops need approval, preapproval never covers them; staged AKIA key blocks commit and push with `config.js:2`); commit cba072f
 
 MCP, tokens, models
 - [ ] **R1.31 MCP spec alignment** (FR-25, F-MCP-1) [§14.1–14.3] — 2026-07-28 revision, extension negotiation (Tasks, Skills over MCP, MCP Apps), user/workspace/org scopes, health checks, backoff, idle shutdown, conformance against reference servers.
@@ -643,7 +644,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | FR-26 | M2 | Partial (audit FV, residual gap) | FV | M2 MCP tool search; R2.7 | Success-rate regression (≤ 2 pp) not measured |
 | FR-27 | M1 | Partial | RED | R1.7; R1.32 | Process sandbox per MCP server done (R1.7, e803082); remaining: per-server credential scope UI/policy (R1.32) |
 | FR-28 | M1 (worktree M3) | Partial | RED | R1.28; M3 Write leases + worktrees | M1 part: Evidence: `node --test test/git.test.ts test/scm.test.ts` → 7/7; commit cde9f24. Remaining: worktrees (M3), GitLab PR creation |
-| FR-29 | M1 | Partial (audit FV, residual gap) | FV | R1.30 | Remote branch deletion and `reset --hard` not specifically tested |
+| FR-29 | M1 | Done | FV | R1.30 | Evidence: `node --test test/git-safeguards.test.ts` → pass 4/4 (force push, reset --hard, remote branch delete need explicit approval for agents and CLI); commit cba072f |
 | FR-30 | M1 (instructions), M3 (memory) | Partial | DEF(M3) | R1.14; M3 typed memory | M1 part (R1.14): Evidence: `node --test test/instructions.test.ts` → 6/6, AGENTS.md, HELIX.md and imported CLAUDE.md/.cursor/rules load with documented precedence; commit afb2f31. Missing: typed project memory with user review (M3) |
 | FR-31 | M0 | Done | FV | R0.4 | Evidence: `node --test test/ledger-reconcile.test.ts` → 60/60 rows attributed (agent, task, tool, provider, model, role), tokens + cost within 0.0000% of provider-reported; commit 4d47b3f |
 | FR-32 | M1 | Partial | RED | R1.33 | Session and org scopes |
@@ -697,7 +698,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | F-GIT-2 | M1 | Done | RED | R1.29 | Evidence: `node --test test/shadow-git.test.ts` → pass 2/2 (shadow.git outside user .git; 1k-file restore p95 65.8 ms ≤ 1 s; user history untouched); commit 208a3a8 |
 | F-GIT-3 | M3 | Not started | DEF(M3) | M3 Write leases + worktrees | Not on `main` |
 | F-GIT-4 | M4 | Not started | MISS | R4.1 | PR creation |
-| F-GIT-5 | M1 | Partial | RED | R1.30 | Large-deletion guard, history-rewrite guard, pre-commit secret scan |
+| F-GIT-5 | M1 | Done | RED | R1.30 | Evidence: `node --test test/git-safeguards.test.ts` → pass 4/4 (force-push, history rewrite, protected push, > 50 deletions, secret scan; same rules for agents and `helix git`); commit cba072f |
 | F-MCP-1 | M1 | Partial | RED | R1.7; R1.31 | Sandbox spawn done (R1.7, e803082); remaining: org scope, 2026-07-28 spec revision (uses 2025-06-18), extension negotiation, reference-server conformance (R1.31) |
 | F-MCP-2 | M2 | Partial | RED | R2.7 | BM25 + embeddings index (keyword scoring only); success-drop measurement |
 | F-MCP-3 | M1 | Partial | RED | R1.32 | Two of four tiers; network/credential scope per tier |
@@ -748,7 +749,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | SEC-4 | M2 (KMS M4) | Partial | RED | R2.9; R4.4 | KMS; bindings in memory only |
 | SEC-5 | M1 | Not started | MISS | R1.32 | Sandboxing, credential scope, pinning |
 | SEC-6 | M1 | Partial (unverified) | NV | R1.40 | Red-team prompt-injection suite (§15.5) |
-| SEC-7 | M1 | Partial | RED | R1.30 | Pre-commit/pre-push secret scan |
+| SEC-7 | M1 | Done | RED | R1.30 | Evidence: `node --test test/git-safeguards.test.ts` → pass 4/4 (no force-push/protected push without approval; staged fake AWS key blocks commit and push with location); commit cba072f |
 | SEC-8 | M1 (gate v0, OSV), M2 (full gate; plan §12 M1) | Partial | RED | R1.36; R2.14 | M1: installs from hooks, dev server, MCP bypass the gate; M2: install-script policy |
 | SEC-9 | M0 (export M4) | Partial | RED | R0.5; M4 control plane | M0 part: Evidence: `node --test test/trace-audit.test.ts` → append-only (UPDATE/DELETE rejected), hash-chained over the §26.5 record fields, covers approvals, credential use (injection count), policy changes, pushes and the other categories, `audit.verify` and JSONL `audit.export` work; commit d13622d. Remaining (M4): SIEM export connectors |
 | SEC-10 | M4 | Not started | DEF(M4) | M4 OAuth broker | OAuth |
@@ -770,5 +771,5 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | PERF-12 | M1 | Not started | NI | R1.38; G1.4 | No benchmark; blocker: No fixture |
 | PERF-13 | M1 | Partial | NI | R1.3; R1.38; G1.4 | Local packaged Electron engine→panel event-stream latency p95 = 34 ms ≤ 50 ms across 128 samples (`cd packages/desktop && npx playwright test e2e/monitor.spec.ts` → 1/1; commit 6cfeda8; artifact `evals/results/r1-3-packaged-monitor-2026-11-11.json`); reference-hardware benchmark and ±10% CI regression gate remain R1.38/G1.4 |
 
-Totals: **154 IDs**: Done 42, Partial 69, Not started 43. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
+Totals: **154 IDs**: Done 45, Partial 66, Not started 43. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
 
