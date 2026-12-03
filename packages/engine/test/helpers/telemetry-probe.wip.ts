@@ -27,7 +27,7 @@ try {
   let lastAt = 0;
   const tel = new TelemetryCollector(cdp, { workspaceRoot: appDir, onProblems: (p) => { lastAt = Date.now(); console.log('[v0] problems', Date.now(), JSON.stringify(p.map(({ stack: _s, detail: _d, ...x }) => x))); } });
   await tel.install();
-  await cdp.send('Page.navigate', { url: `http://127.0.0.1:${port}/` });
+  await cdp.send('Page.navigate', { url: `http://${process.env.PROBE_HOST ?? '127.0.0.1'}:${port}/` });
   await sleep(Number(process.env.LOAD_MS ?? 6000));
   const t0 = Date.now();
   await cdp.send('Runtime.evaluate', { expression: `setTimeout(() => { const b = document.querySelector('button'); b && b.click(); }, 0)` });
@@ -40,7 +40,7 @@ try {
     writeFileSync(join(appDir, file), orig + breakWith);
     await sleep(8000);
     console.log('[v0] build', JSON.stringify(tel.build));
-    const dump = await cdp.send<any>('Runtime.evaluate', { expression: `[...document.querySelectorAll('nextjs-portal, vite-error-overlay')].map(p => p.tagName + ': ' + (p.shadowRoot ? p.shadowRoot.innerHTML : '').slice(0, 3000)).join('\\n----\\n')`, returnByValue: true });
+    const dump = await cdp.send<any>('Runtime.evaluate', { expression: `[...document.querySelectorAll('nextjs-portal, vite-error-overlay')].map(p => p.tagName + ': ' + (p.shadowRoot ? [...p.shadowRoot.querySelectorAll('[data-nextjs-dialog-header], #nextjs__container_errors_desc, [data-with-open-in-editor-link], [data-nextjs-codeframe], [data-nextjs-terminal], [data-nextjs-dialog]')].map(e => e.tagName + JSON.stringify([...e.attributes].map(a => a.name)) + ' => ' + e.textContent.slice(0, 300)).join(' || ') : '')).join('\\n----\\n')`, returnByValue: true });
     console.log('[v0] overlay DOM', String(dump.result.value).slice(0, 5000));
     writeFileSync(join(appDir, file), orig);
     await sleep(8000);

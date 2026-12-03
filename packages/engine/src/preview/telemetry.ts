@@ -162,6 +162,8 @@ export class SourceMapResolver {
 }
 
 const FILE_LOC = /(?:^|[\s(])((?:\/|\.\/)?[\w@.\-[\]()/]+\.(?:[cm]?[jt]sx?|vue|svelte|astro|mdx?|css|scss|sass|less)):(\d+)(?::(\d+))?/;
+/** Next.js overlay code-frame header, e.g. `./app/page.tsx (6:16)`; its text may be glued to the preceding sentence. */
+const NEXT_LOC = /(\.\/[\w@\-[\]()/.]+?\.(?:[cm]?[jt]sx?|mdx?|css|scss|sass|less)) \((\d+):(\d+)\)/;
 
 /**
  * Structured build error from a framework error overlay's text (§18.2): Vite's `<vite-error-overlay>` (message +
@@ -170,8 +172,8 @@ const FILE_LOC = /(?:^|[\s(])((?:\/|\.\/)?[\w@.\-[\]()/]+\.(?:[cm]?[jt]sx?|vue|s
 export function parseOverlay(framework: 'vite' | 'next', data: { message?: string; file?: string; text?: string }, workspaceRoot?: string): Diagnostic | null {
   const text = (data.text ?? '').replace(/\s+/g, ' ').trim();
   if (framework === 'next' && !/Build Error|Failed to compile|Runtime Error|Syntax Error|Module not found|Parsing ecmascript source code failed|Unhandled Runtime Error/i.test(text)) return null;
-  const loc = FILE_LOC.exec(data.file ?? '') ?? FILE_LOC.exec(text) ?? FILE_LOC.exec(data.message ?? '');
-  let message = (data.message ?? '').trim();
+  const loc = FILE_LOC.exec(data.file ?? '') ?? NEXT_LOC.exec(data.file ?? '') ?? FILE_LOC.exec(text) ?? NEXT_LOC.exec(text) ?? FILE_LOC.exec(data.message ?? '');
+  let message = (data.message ?? '').trim().replace(/^(Build Error|Runtime Error|Unhandled Runtime Error|Console Error)\s*/i, '');
   if (!message) {
     const m = /(Parsing ecmascript source code failed|Module not found[^.]*|Expected [^.]+|Unexpected [^.]+|Syntax Error[^.]*|Error: [^.]+)/i.exec(text);
     message = (m?.[1] ?? text).slice(0, 300);
