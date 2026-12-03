@@ -70,5 +70,6 @@
 
 ## Last session (overwrite each session, max 5 lines)
 
-- 2026-12-03 (PR #23): R1.23 built + CI-verified (unticked, see notes); fixed policy.json `models`-only fail-closed regression (ccc9eca); R1.24 telemetry collector built and hand-verified on Vite/Next, Accept test not yet written. No boxes ticked: M1 stays 59% (50/85).
-- Full engine suite not run this session (session ended on token limit). PR stays draft. Safe to merge: no.
+- PR #23: R1.31 stdio increment only; R1.23 already evidenced. No new roadmap ticks or requirement status changes. R1.15 Accept exited 2: missing `evals/hts-lite/manifest.json`.
+- Full engine suite once: `cd packages/engine && node --disable-warning=ExperimentalWarning --test --test-concurrency=1 "test/**/*.test.ts"` → 253/274 passed, 13 failed, 8 skipped. One MCP compatibility failure fixed at c53d479 (focused rerun 2/2; typecheck clean).
+- Other 12 failures: sandbox-conformance (8) and sandbox-lifecycle (4), including unavailable Docker, cgroup delegation and an orphan-process assertion. Not verified fixed. Safe to merge: no.
