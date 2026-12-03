@@ -15,7 +15,7 @@
 
 > These are **checklist completion** numbers (ticked items with recorded evidence ÷ all items). They are not a measure of product quality or release readiness; human launch gates in `docs/roadmap.md` are not counted.
 
-**Overall checklist completion: 50%** (102/202 roadmap items)  
+**Overall checklist completion: 51%** (103/202 roadmap items)  
 **Current milestone:** M1 MVP, grounded single agent  
 **Next task:** R1.8b Hard disk quota on `local-container` (F-SBX-5) [§16.4]
 
@@ -24,7 +24,7 @@
 | Milestone | Progress | Items | Status |
 | --- | --- | --- | --- |
 | M0 Foundations | ██████████ 96% | 22/23 | Unfinished (execution postponed) |
-| M1 MVP, grounded single agent | ███████░░░ 68% | 58/85 | In progress |
+| M1 MVP, grounded single agent | ███████░░░ 69% | 59/85 | In progress |
 | M2 Precision and efficiency | █████░░░░░ 45% | 22/49 | Partly built early |
 | M3 Parallel and background | ░░░░░░░░░░ 0% | 0/20 | Not started |
 | M4 Team and ecosystem | ░░░░░░░░░░ 0% | 0/16 | Not started |
@@ -34,9 +34,8 @@
 
 ## Current task notes (overwrite when the task changes)
 
-- RESUME HERE: R1.32, `packages/engine/src/mcp/client.ts`, `McpStdioClient.connectContained`: verify an immutable executable/package digest before sandbox launch, including restart and idle wake. The handshake now checks `pinnedVersion`; a self-reported version is not binary integrity.
-- Then implement §14.6 authority for the four tiers and enforce network/credential grants at the sandbox/proxy boundary; add and run the full `test/mcp-trust.test.ts` Accept before ticking.
-- R1.31 conformance 7/7 (no skips), typecheck passed at c5ce4ce; R1.32 version-pin regression and typecheck pass at 98fe3ea.
+- RESUME HERE: R1.33 Session and org budgets — next: grep plan.md FR-32/F-TOK-2 and architecture §29.6, then `packages/engine/test/budgets.test.ts` (soft warn / hard pause per task, session, day, org; org budget not raisable by a user).
+- R1.32 done at 48027d5 (mcp-trust 2/2; MCP/egress/sandbox regressions 51/51). CI Next fixture fix at 244a7d3 (pinned TS devDeps; Next no longer auto-installs).
 - R1.15 still requires HTS-lite and a live run. Project settings show `GEMINI_API`; this does not establish GitHub Actions access or quota. Keep PR #23 draft and PR #19 parked.
 
 ## Ideas parking lot (one line each, max 15 — do not implement)

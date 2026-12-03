@@ -130,7 +130,7 @@
   - Requirement status: Partial (F-MCP-1, FR-25): negotiates 2025-06-18, no extensions, not sandboxed → R1.31, R1.7
 - [x] MCP permissions (F-MCP-3)
   - Evidence: legacy, built in sessions 1–16 before evidence rule (see docs/history/progress-sessions-1-16.md)
-  - Requirement status: Partial (F-MCP-3): 2 of 4 trust tiers, no per-server sandbox or pinning → R1.32
+  - Requirement status: Done (F-MCP-3) via R1.32 (commit 48027d5)
 - [x] Human approvals (F-ORC-4)
   - Evidence: legacy, built in sessions 1–16 before evidence rule (see docs/history/progress-sessions-1-16.md)
   - Requirement status: Partial (F-ORC-4): no batch approval → R1.20
@@ -292,8 +292,9 @@ MCP, tokens, models
 - [x] **R1.31 MCP spec alignment** (FR-25, F-MCP-1) [§14.1–14.3] — 2026-07-28 revision, extension negotiation (Tasks, Skills over MCP, MCP Apps), user/workspace/org scopes, health checks, backoff, idle shutdown, conformance against reference servers.
   - Evidence: `cd packages/engine && node --test test/mcp-conformance.test.ts` → 7/7 pass, none skipped; reference server, lifecycle, concurrent workspace tool identity, approvals and revocation; commit c5ce4ce.
   - Accept [A-local]: `node --test test/mcp-conformance.test.ts` → client negotiates protocol `2026-07-28`; Tasks, Skills over MCP, MCP Apps extensions negotiated when offered and absent otherwise; user/workspace/org scope merge order correct; crashed server restarted with backoff; idle server shut down; reference-server conformance suite passes
-- [ ] **R1.32 MCP trust tiers, per-server sandbox, pinning** (F-MCP-3, SEC-5, FR-27) [§14.6, §25] — verified / org-approved / user-added / untrusted tiers with network and credential scope; each server in its own sandbox and credential scope; version + hash pinning.
+- [x] **R1.32 MCP trust tiers, per-server sandbox, pinning** (F-MCP-3, SEC-5, FR-27) [§14.6, §25] — verified / org-approved / user-added / untrusted tiers with network and credential scope; each server in its own sandbox and credential scope; version + hash pinning.
   - Accept [A-local]: `node --test test/mcp-trust.test.ts` → each of 4 tiers gets its network and credential scope; every stdio server runs in its own sandbox with only its bound credentials; a server whose binary hash differs from the pin is refused
+  - Evidence: `cd packages/engine && node --test test/mcp-trust.test.ts` → 2/2 pass, 0 skipped (real per-server sandboxes + egress proxy: verified/org-approved/user-added reach only their tier hosts, untrusted disabled with no network/credentials until promoted; each server sees only its own sentinels; pin mismatch and rug-pull file edit refused); MCP/egress/sandbox regressions 51/51; commit 48027d5
 - [ ] **R1.33 Session and org budgets** (FR-32, F-TOK-2) [§29.6] — soft and hard budgets per task, session, day, org; pause and ask.
   - Accept [A-local]: `node --test test/budgets.test.ts` → soft limit warns and hard limit pauses for each of task, session, day, org; org budget from org policy cannot be raised by a user
 - [ ] **R1.34 Deterministic-first catalog** (F-TOK-3) [§29.2] — catalog of deterministic tools and a check that fails when an LLM call replaces a catalogued deterministic operation.
@@ -643,7 +644,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | FR-24 | M2 | Partial | RED | R2.5 | Compiler plugins, React owner stack, source maps |
 | FR-25 | M1 | Done | RED | R1.31 | Evidence: `cd packages/engine && node --test test/mcp-conformance.test.ts` → 7/7, modern stdio and HTTP, negotiated extensions, parameter headers, Everything reference echo and workspace-scoped HTTP discovery; commit c5ce4ce |
 | FR-26 | M2 | Partial (audit FV, residual gap) | FV | M2 MCP tool search; R2.7 | Success-rate regression (≤ 2 pp) not measured |
-| FR-27 | M1 | Partial | RED | R1.7; R1.32 | Process sandbox per MCP server done (R1.7, e803082); remaining: per-server credential scope UI/policy (R1.32) |
+| FR-27 | M1 | Done | RED | R1.7; R1.32 | Evidence: `node --test test/mcp-trust.test.ts` → 2/2 (per-server permission tier, sentinel credential scope, own sandbox); commit 48027d5 |
 | FR-28 | M1 (worktree M3) | Partial | RED | R1.28; M3 Write leases + worktrees | M1 part: Evidence: `node --test test/git.test.ts test/scm.test.ts` → 7/7; commit cde9f24. Remaining: worktrees (M3), GitLab PR creation |
 | FR-29 | M1 | Done | FV | R1.30 | Evidence: `node --test test/git-safeguards.test.ts` → pass 4/4 (force push, reset --hard, remote branch delete need explicit approval for agents and CLI); commit cba072f |
 | FR-30 | M1 (instructions), M3 (memory) | Partial | DEF(M3) | R1.14; M3 typed memory | M1 part (R1.14): Evidence: `node --test test/instructions.test.ts` → 6/6, AGENTS.md, HELIX.md and imported CLAUDE.md/.cursor/rules load with documented precedence; commit afb2f31. Missing: typed project memory with user review (M3) |
@@ -702,7 +703,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | F-GIT-5 | M1 | Done | RED | R1.30 | Evidence: `node --test test/git-safeguards.test.ts` → pass 4/4 (force-push, history rewrite, protected push, > 50 deletions, secret scan; same rules for agents and `helix git`); commit cba072f |
 | F-MCP-1 | M1 | Done | RED | R1.7; R1.31 | Evidence: `cd packages/engine && node --test test/mcp-conformance.test.ts` → 7/7, scoped tool registration/dispatch, trust invalidation, sandboxed restart/backoff, idle wake and reference-server interoperability; commit c5ce4ce |
 | F-MCP-2 | M2 | Partial | RED | R2.7 | BM25 + embeddings index (keyword scoring only); success-drop measurement |
-| F-MCP-3 | M1 | Partial | RED | R1.32 | Two of four tiers; network/credential scope per tier |
+| F-MCP-3 | M1 | Done | RED | R1.32 | Evidence: `node --test test/mcp-trust.test.ts` → 2/2 (4 tiers govern auto-approval, network scope, credentials; untrusted annotations ignored); commit 48027d5 |
 | F-MCP-4 | M2 | Partial (unverified) | NV | R2.8 | JSONPath projection and resource-version keys not verified |
 | F-MCP-5 | M2 | Done | FV | M2 MCP prompt-injection defense | Evidence: `node --test test/mcp-safety.test.ts` → 3/3 pass; provenance wrapper neutralizes forged tags; tainted output blocks preapproved network follow-up; commit 44604b6 |
 | F-TOK-1 | M0 (ledger), M1 (dashboard) | Done | GREEN | R0.4; R1.6 | M0 part: Evidence: `node --test test/ledger-reconcile.test.ts` → provider reconciliation max delta 0.0000% over 60 responses; commit 4d47b3f; rerun passes. M1 part: Evidence: `cd packages/engine && node --test test/ledger-dashboard.test.ts && cd ../desktop && npx playwright test e2e/ledger.spec.ts` → 1/1 + 1/1; all five dimensions reconcile with ledger.query; scoped CSV/JSON downloads round-trip; unpriced calls explicit and tool shares not double-counted; commit cc9fdbb |
@@ -748,7 +749,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | SEC-2 | M0 (Linux), M1 (macOS; plan §19), M2 (Windows; plan §12 M2) | Partial | RED | R0.1; R0.2; R1.37; R2.15 | M0 part: Evidence: `HELIX_SANDBOX_BACKENDS=local-container,local-unshare,local-os node --test test/sandbox-conformance.test.ts` → 24/24 (`ls $HOST_HOME`, `cat ~/.ssh/id_*` fail in every backend; no unisolated fallback remains); commit 66ff487; M1: no real macOS run; M2: WSL |
 | SEC-3 | M1 | Done | FV | M1 T1 Egress proxy | Evidence: `node --test test/egress.test.ts` → 4/4 pass; deny-by-default proxy, direct egress fails, private/loopback/link-local/metadata ranges blocked; commit 44604b6 |
 | SEC-4 | M2 (KMS M4) | Partial | RED | R2.9; R4.4 | KMS; bindings in memory only |
-| SEC-5 | M1 | Not started | MISS | R1.32 | Sandboxing, credential scope, pinning |
+| SEC-5 | M1 | Done | MISS | R1.32 | Evidence: `node --test test/mcp-trust.test.ts` → 2/2 (own sandbox + credential scope, output framed untrusted at every tier, version + hash pin refuses mismatches); commit 48027d5 |
 | SEC-6 | M1 | Partial (unverified) | NV | R1.40 | Red-team prompt-injection suite (§15.5) |
 | SEC-7 | M1 | Done | RED | R1.30 | Evidence: `node --test test/git-safeguards.test.ts` → pass 4/4 (no force-push/protected push without approval; staged fake AWS key blocks commit and push with location); commit cba072f |
 | SEC-8 | M1 (gate v0, OSV), M2 (full gate; plan §12 M1) | Partial | RED | R1.36; R2.14 | M1: installs from hooks, dev server, MCP bypass the gate; M2: install-script policy |
@@ -772,5 +773,5 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | PERF-12 | M1 | Not started | NI | R1.38; G1.4 | No benchmark; blocker: No fixture |
 | PERF-13 | M1 | Partial | NI | R1.3; R1.38; G1.4 | Local packaged Electron engine→panel event-stream latency p95 = 34 ms ≤ 50 ms across 128 samples (`cd packages/desktop && npx playwright test e2e/monitor.spec.ts` → 1/1; commit 6cfeda8; artifact `evals/results/r1-3-packaged-monitor-2026-11-11.json`); reference-hardware benchmark and ±10% CI regression gate remain R1.38/G1.4 |
 
-Totals: **154 IDs**: Done 47, Partial 64, Not started 43. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
+Totals: **154 IDs**: Done 50, Partial 62, Not started 42. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
 
