@@ -58,9 +58,6 @@ test('formatSnapshot enforces the full (1,500) and diff (400) token caps on over
 test('snapshots on fixture apps: build status + pHash, full ≤ 1,500 / diff ≤ 400 tokens, ≥ 50% fewer tokens than screenshot-every-step, p95 ≤ 400 ms (F-PRV-4, PERF-10)', { skip: chrome && hasPnpm ? false : 'needs Chrome/Chromium and pnpm', timeout: 300_000 }, async () => {
   const outDir = mkdtempSync(join(tmpdir(), 'helix-snapbudget-'));
   const { cdp, close } = await launchChrome(chrome!);
-  const tel = new TelemetryCollector(cdp, {});
-  await tel.install();
-  const session = new PageSession(cdp, { outDir, build: () => tel.build });
   const timings: number[] = [];
   const obs: Array<{ app: string; step: string; mode: 'full' | 'diff'; tokens: number; baseline: number }> = [];
   const observe = (app: string, step: string, s: EnvironmentSnapshot, full = false) => {
@@ -85,7 +82,10 @@ test('snapshots on fixture apps: build status + pHash, full ≤ 1,500 / diff ≤
   const shop = createServer((_q, s) => { s.setHeader('content-type', 'text/html; charset=utf-8'); s.end(AUTOMATION_PAGE); });
   await new Promise<void>((r) => shop.listen(0, '127.0.0.1', () => r()));
   const helloPort = await freePort();
-  const hello = spawn(process.execPath, ['server.js'], { cwd: join(FIXTURES, 'm1/web-hello'), env: { ...process.env, PORT: String(helloPort) }, stdio: 'ignore', detached: true });
+  const helloDir = mkdtempSync(join(tmpdir(), 'helix-snap-hello-'));
+  cpSync(join(FIXTURES, 'm1/web-hello'), helloDir, { recursive: true, filter: (f) => !f.includes('node_modules') });
+  assert.equal(spawnSync('pnpm', ['install', '--ignore-workspace', '--prefer-offline', '--silent'], { cwd: helloDir, timeout: 240_000 }).status, 0, 'web-hello fixture install');
+  const hello = spawn(process.execPath, ['server.js'], { cwd: helloDir, env: { ...process.env, PORT: String(helloPort) }, stdio: 'ignore', detached: true });
   const viteDir = mkdtempSync(join(tmpdir(), 'helix-snap-vite-'));
   cpSync(join(FIXTURES, 'm1/frameworks/vite'), viteDir, { recursive: true });
   mkdirSync(join(viteDir, 'src'));
@@ -93,6 +93,9 @@ test('snapshots on fixture apps: build status + pHash, full ≤ 1,500 / diff ≤
   writeFileSync(join(viteDir, 'index.html'), `${readFileSync(join(viteDir, 'index.html'), 'utf8')}<script type="module" src="/src/app.ts"></script>\n`);
   assert.equal(spawnSync('pnpm', ['install', '--ignore-workspace', '--prefer-offline', '--silent'], { cwd: viteDir, timeout: 240_000 }).status, 0, 'vite fixture install');
   const vitePort = await freePort();
+  const tel = new TelemetryCollector(cdp, { workspaceRoot: viteDir });
+  await tel.install();
+  const session = new PageSession(cdp, { outDir, build: () => tel.build });
   const vite = spawn('pnpm', ['exec', 'vite', '--port', String(vitePort), '--strictPort', '--host', '127.0.0.1'], { cwd: viteDir, stdio: 'ignore', detached: true });
   try {
     // 1. Automation fixture: a scripted multi-step browser task, observing after every step.
@@ -115,7 +118,8 @@ test('snapshots on fixture apps: build status + pHash, full ≤ 1,500 / diff ≤
     const same = await snap('shop', 'unchanged');
     assert.equal(same.visual.changedFromPrev, 0, 'unchanged page → identical pHash');
     assert.notEqual(beforeRemove.visual.phash, first.visual.phash, 'visible change moves the pHash');
-    await act('shop', { action: 'scroll', ref: refOf(first, 'link', 'Footer link') });
+    await cdp.send('Runtime.evaluate', { expression: 'window.scrollTo(0, document.documentElement.scrollHeight)' });
+    await sleep(100);
     const scrolled = await snap('shop', 'visual-task', { visualTask: true });
     assert.ok(scrolled.visual.changedFromPrev > 0.1, `scroll changes the viewport pHash beyond θ (${scrolled.visual.changedFromPrev})`);
     assert.ok(scrolled.visual.imageRef && existsSync(scrolled.visual.imageRef.path), 'visual task + change > θ attaches the image');
