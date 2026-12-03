@@ -375,15 +375,21 @@ export class PreviewBrowser {
         `--user-data-dir=${this.profile}/data`, `--remote-debugging-address=127.0.0.1`, `--remote-debugging-port=${CDP_PORT}`, `--proxy-server=http://127.0.0.1:${PROXY_PORT}`, '--proxy-bypass-list=<-loopback>', '--window-size=1280,800', 'about:blank'];
       const session = await sandbox.openStdio(`exec ${q(chrome)} ${args.map(q).join(' ')}`, { proc: true, exposePorts: [CDP_PORT], inbound: [{ port: PROXY_PORT, handler: browserProxy(this.allowTarget) }] });
       session.process.stdout.resume();
-      session.process.stderr.resume();
+      let stderrTail = '';
+      session.process.stderr.setEncoding('utf8');
+      session.process.stderr.on('data', (c: string) => { stderrTail = (stderrTail + c).slice(-2000); });
       session.process.stdin.end();
-      let exited = false;
-      session.process.once('close', () => { exited = true; });
+      let exited: string | null = null;
+      session.process.once('close', (code: number | null, signal: string | null) => { exited = `exited code=${code} signal=${signal}`; });
       this.stopChrome = session.kill;
-      const deadline = Date.now() + 20_000;
+      const startedAt = Date.now();
+      const deadline = startedAt + 20_000;
       let pages: Array<{ type: string; webSocketDebuggerUrl: string }> | null = null;
       while (!pages) {
-        if (Date.now() > deadline || exited) throw new Error('Chrome did not start in the sandbox');
+        if (Date.now() > deadline || exited) {
+          const reason = exited ?? `no CDP response after ${Date.now() - startedAt} ms`;
+          throw new Error(`Chrome did not start in the sandbox (${reason}); stderr: ${stderrTail.trim().slice(-1200) || '<empty>'}`);
+        }
         pages = await cdpJson<Array<{ type: string; webSocketDebuggerUrl: string }>>(sandbox, '/json/list').catch(() => null);
         if (!pages) await new Promise((r) => setTimeout(r, 100));
       }
