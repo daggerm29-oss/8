@@ -1,0 +1,24 @@
+vite v8.4.1 building client environment for production...
+transforming...
+✓ 3 modules transformed.
+✗ Build failed in 31ms
+error during build:
+Build failed with 1 error:
+
+[builtin:vite-transform] Unexpected token
+   ╭─[ src/main.ts:3:11 ]
+   │
+ 3 │ const c = ;
+   │           ┬  
+   │           ╰── 
+───╯
+
+    at aggregateBindingErrorsIntoJsError (file:///tmp/corp/node_modules/rolldown/dist/shared/error-z4CTM_u3.mjs:110:18)
+    at unwrapBindingResult (file:///tmp/corp/node_modules/rolldown/dist/shared/error-z4CTM_u3.mjs:78:128)
+    at #build (file:///tmp/corp/node_modules/rolldown/dist/shared/rolldown-CiTwiklC.mjs:121:26)
+    at async buildEnvironment (file:///tmp/corp/node_modules/vite/dist/node/chunks/node.js:35240:66)
+    at async Object.build (file:///tmp/corp/node_modules/vite/dist/node/chunks/node.js:35680:19)
+    at async Object.buildApp (file:///tmp/corp/node_modules/vite/dist/node/chunks/node.js:35677:153)
+    at async CAC.<anonymous> (file:///tmp/corp/node_modules/vite/dist/node/cli.js:1032:3) {
+  errors: [Getter/Setter]
+}

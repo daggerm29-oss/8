@@ -1,0 +1,12 @@
+asset main.js 1.59 KiB [emitted] (name: main)
+./src/index.js 68 bytes [built] [code generated] [1 error]
+
+ERROR in ./src/index.js 1:0
+Module parse failed: 'import' and 'export' may appear only with 'sourceType: module' (1:0)
+File was parsed as module type 'javascript/dynamic'.
+You may need an appropriate loader to handle this file type, currently no loaders are configured to process this file. See https://webpack.js.org/concepts#loaders
+> 1 | import { helper } from './missing-module';
+    | ^
+  2 | const x = 1;
+
+webpack 5.113.0 compiled with 1 error in 80 ms

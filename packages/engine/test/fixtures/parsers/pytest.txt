@@ -1,0 +1,22 @@
+FF                                                                       [100%]
+=================================== FAILURES ===================================
+___________________________________ test_add ___________________________________
+
+    def test_add():
+>       assert add(1, 2) == 4
+E       assert 3 == 4
+E        +  where 3 = add(1, 2)
+
+test_calc.py:5: AssertionError
+___________________________________ test_div ___________________________________
+
+    def test_div():
+>       x = 1 / 0
+            ^^^^^
+E       ZeroDivisionError: division by zero
+
+test_calc.py:8: ZeroDivisionError
+=========================== short test summary info ============================
+FAILED test_calc.py::test_add - assert 3 == 4
+FAILED test_calc.py::test_div - ZeroDivisionError: division by zero
+2 failed in 0.01s
