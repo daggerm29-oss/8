@@ -133,8 +133,10 @@ export class McpStdioClient {
       if (this.exited || (error instanceof McpRpcError && error.code === -32022)) throw error;
       this.modern = false;
     }
-    if (this.modern) {
-      if (!Array.isArray(discovery?.supportedVersions) || !discovery.supportedVersions.includes(MODERN_VERSION)) throw new Error('No mutually supported modern MCP version');
+    // Some legacy servers return a generic result for unknown methods rather than method-not-found.
+    if (!Array.isArray(discovery?.supportedVersions)) this.modern = false;
+    if (this.modern && discovery) {
+      if (!discovery.supportedVersions.includes(MODERN_VERSION)) throw new Error('No mutually supported modern MCP version');
       this.serverInfo = discovery.serverInfo;
       this.capabilities = discovery.capabilities ?? {};
       return;
