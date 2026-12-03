@@ -46,7 +46,8 @@ export function serverPackageRoots(command: string, args: string[] = [], sandbox
  * `notifications/initialized`, paginated `tools/list`, `tools/call`. Streamable HTTP lands next (§14.2).
  */
 export const MCP_PROTOCOL_VERSION = '2025-06-18';
-export const MODERN_VERSION = '2026-07-28';
+export { MODERN_VERSION } from './negotiation.ts';
+import { MODERN_VERSION, Negotiation } from './negotiation.ts';
 
 class McpRpcError extends Error {
   readonly code: number;
@@ -92,6 +93,7 @@ export class McpStdioClient {
   private readonly pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
   private exited = false;
   private modern = false;
+  readonly negotiation = new Negotiation();
   serverInfo?: { name?: string; version?: string };
   capabilities?: Record<string, unknown>;
 
@@ -139,6 +141,7 @@ export class McpStdioClient {
       if (!discovery.supportedVersions.includes(MODERN_VERSION)) throw new Error('No mutually supported modern MCP version');
       this.serverInfo = discovery.serverInfo;
       this.capabilities = discovery.capabilities ?? {};
+      this.negotiation.accept(this.capabilities);
       return;
     }
     const init = await this.request<{ protocolVersion: string; capabilities?: Record<string, unknown>; serverInfo?: { name?: string; version?: string } }>('initialize', {
@@ -194,12 +197,7 @@ export class McpStdioClient {
         try { this.notify('notifications/cancelled', { requestId: id, reason: 'aborted' }); } catch { /* server gone */ }
         reject(new Error('aborted'));
       }, { once: true });
-      const fields = (params ?? {}) as Record<string, unknown>;
-      const wireParams = this.modern ? { ...fields, _meta: { ...(fields._meta as Record<string, unknown>),
-        'io.modelcontextprotocol/protocolVersion': MODERN_VERSION,
-        'io.modelcontextprotocol/clientInfo': { name: 'helix-engine', version: '0.1.0' },
-        'io.modelcontextprotocol/clientCapabilities': {},
-      } } : params;
+      const wireParams = this.modern ? this.negotiation.params(params) : params;
       try { this.write({ jsonrpc: '2.0', id, method, ...(wireParams === undefined ? {} : { params: wireParams }) }); }
       catch (e) { clearTimeout(timer); this.pending.delete(id); reject(e as Error); }
     });
