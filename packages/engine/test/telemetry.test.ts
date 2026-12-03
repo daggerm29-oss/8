@@ -66,7 +66,7 @@ function prepare(name: 'vite' | 'next'): App {
     ].join('\n'));
     writeFileSync(join(dir, 'app', 'page.tsx'), "import { Crash } from './crash';\nexport default function Page() { return <main><h1>Hello next</h1><Crash /></main>; }\n");
   }
-  const install = spawnSync('pnpm', ['install', '--ignore-workspace', '--prefer-offline', '--silent'], { cwd: dir, encoding: 'utf8', timeout: 240_000 });
+  const install = spawnSync('pnpm', ['install', '--ignore-workspace', '--ignore-scripts', '--prefer-offline', '--silent'], { cwd: dir, encoding: 'utf8', timeout: 240_000 });
   assert.equal(install.status, 0, `pnpm install in ${name} fixture failed: ${install.stderr?.slice(-500)}`);
   return name === 'vite'
     ? { name, dir, dev: (p) => ['exec', 'vite', '--port', String(p), '--strictPort', '--host', '127.0.0.1'], file: 'src/app.ts', throwLine: 2, breakWith: '\nconst broken = ;\n', brokenLine: 10 }
