@@ -298,8 +298,9 @@ MCP, tokens, models
 - [x] **R1.33 Session and org budgets** (FR-32, F-TOK-2) [§29.6] — soft and hard budgets per task, session, day, org; pause and ask.
   - Accept [A-local]: `node --test test/budgets.test.ts` → soft limit warns and hard limit pauses for each of task, session, day, org; org budget from org policy cannot be raised by a user
   - Evidence: `cd packages/engine && node --test test/budgets.test.ts` → 5/5 pass (real Engine + fake Gemini: for each of task/session/day/org, call 2 emits soft_threshold, call 3 is blocked before the provider and the task goes to `paused` with a `budget.paused` ask offering raise/downshift/stop; org budget from `policy.json budgets.org` rejects user writes with OrgBudgetLockedError and stays unchanged); models/monitor/ledger/trace regressions 26/26; tsc clean; commit 66af51e
-- [ ] **R1.34 Deterministic-first catalog** (F-TOK-3) [§29.2] — catalog of deterministic tools and a check that fails when an LLM call replaces a catalogued deterministic operation.
+- [x] **R1.34 Deterministic-first catalog** (F-TOK-3) [§29.2] — catalog of deterministic tools and a check that fails when an LLM call replaces a catalogued deterministic operation.
   - Accept [A-local]: `node --test test/deterministic-first.test.ts` → catalog lists each deterministic operation; a fixture agent run that asks the model for a catalogued operation (e.g. "find references") is flagged by the check
+  - Evidence: `cd packages/engine && node --test test/deterministic-first.test.ts` → 2/2 pass (catalog = the 13 Deterministic rows of plan §18.2, each mapped to registered `llm: 'none'` tools/existing modules; all 25 built-ins declare `llm`; real Engine run where the model sends `explore("Find all references to subtract")` is flagged (operation references, use impact/graph_query) and the runtime emits `policy.deterministic_first`; the `impact` path has no findings); explore/monitor regressions pass; tsc clean; commit 2f6d3ec
 - [ ] **R1.35 Gemini completion** (F-MDL-2, F-TOK-4) [§7.1, §7.3] — image parts in the IR (screenshots as images), key validation on entry, deprecated-model hiding, explicit context caching with cache hits in the ledger.
   - Accept [A-local]: `cd packages/providers/gemini && node --test` → image parts serialize to Gemini inline data; invalid key rejected at `vault.setKey`; deprecated models hidden from `models.list`; `cachedContents` created for a stable prefix and cached tokens recorded in the ledger
 - [ ] **R1.36 Dependency gate v0 coverage** (SEC-8, F-REV-3) [§16.7] — every install path (agent shell, hooks, dev-server start, MCP) goes through the gate; install scripts run sandboxed without secrets.
@@ -709,7 +710,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | F-MCP-5 | M2 | Done | FV | M2 MCP prompt-injection defense | Evidence: `node --test test/mcp-safety.test.ts` → 3/3 pass; provenance wrapper neutralizes forged tags; tainted output blocks preapproved network follow-up; commit 44604b6 |
 | F-TOK-1 | M0 (ledger), M1 (dashboard) | Done | GREEN | R0.4; R1.6 | M0 part: Evidence: `node --test test/ledger-reconcile.test.ts` → provider reconciliation max delta 0.0000% over 60 responses; commit 4d47b3f; rerun passes. M1 part: Evidence: `cd packages/engine && node --test test/ledger-dashboard.test.ts && cd ../desktop && npx playwright test e2e/ledger.spec.ts` → 1/1 + 1/1; all five dimensions reconcile with ledger.query; scoped CSV/JSON downloads round-trip; unpriced calls explicit and tool shares not double-counted; commit cc9fdbb |
 | F-TOK-2 | M1 | Done | RED | R1.33 | Evidence: `node --test test/budgets.test.ts` → 5/5 (hard limit pauses and asks, never continues); commit 66af51e |
-| F-TOK-3 | M1 | Partial (unverified) | NV | R1.34 | No catalog or enforcement check |
+| F-TOK-3 | M1 | Done | NV | R1.34 | Evidence: `node --test test/deterministic-first.test.ts` → 2/2 (catalog + per-tool llm declaration + run check); commit 2f6d3ec |
 | F-TOK-4 | M2 | Partial | RED | R1.35; R2.11 | Explicit provider caching; cache-hit metric. Not on roadmap |
 | F-VIS-1 | M2 | Partial | RED | R2.5 | Plugins, fiber, source maps, real-framework fixtures |
 | F-VIS-2 | M2 | Partial | RED | R2.6 | Region select, automatic verification snapshot |
@@ -774,5 +775,5 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | PERF-12 | M1 | Not started | NI | R1.38; G1.4 | No benchmark; blocker: No fixture |
 | PERF-13 | M1 | Partial | NI | R1.3; R1.38; G1.4 | Local packaged Electron engine→panel event-stream latency p95 = 34 ms ≤ 50 ms across 128 samples (`cd packages/desktop && npx playwright test e2e/monitor.spec.ts` → 1/1; commit 6cfeda8; artifact `evals/results/r1-3-packaged-monitor-2026-11-11.json`); reference-hardware benchmark and ±10% CI regression gate remain R1.38/G1.4 |
 
-Totals: **154 IDs**: Done 52, Partial 60, Not started 42. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
+Totals: **154 IDs**: Done 53, Partial 59, Not started 42. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
 
