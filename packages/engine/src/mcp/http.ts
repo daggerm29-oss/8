@@ -49,7 +49,7 @@ export class McpHttpClient {
 
   async connect(): Promise<void> {
     try {
-      const discovery = await this.request<{ supportedVersions: string[]; capabilities?: Record<string, unknown>; serverInfo?: typeof this.serverInfo }>('server/discover');
+      const discovery = await this.request<{ supportedVersions: string[]; capabilities?: Record<string, unknown>; serverInfo?: McpHttpClient['serverInfo'] }>('server/discover');
       if (!discovery.supportedVersions?.includes(MODERN_VERSION)) throw new Error('No mutually supported modern MCP version');
       this.capabilities = discovery.capabilities ?? {};
       this.negotiation.accept(this.capabilities);
