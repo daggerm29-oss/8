@@ -16,7 +16,7 @@ function hmrFrame(payload) {
   let m;
   try { m = JSON.parse(payload); } catch { return null; }
   if (!m || typeof m !== 'object') return null;
-  if (m.type === 'update' && Array.isArray(m.updates)) return { kind: 'update', paths: m.updates.map((u) => String((u && (u.path || u.acceptedPath)) || '')) };
+  if (m.type === 'update' && Array.isArray(m.updates)) return { kind: 'update', paths: m.updates.map((u) => String((u && (u.acceptedPath || u.path)) || '')) };
   if (m.type === 'full-reload') return { kind: 'full-reload', paths: m.path ? [String(m.path)] : [] };
   if (m.action === 'built' || m.type === 'ok') return { kind: 'update', paths: [] };
   return null;
