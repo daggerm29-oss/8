@@ -97,6 +97,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
+  console.log('[v0] desktop events', JSON.stringify(events.filter((e) => !String(e.event).startsWith('ipc.ok')).slice(-40)));
   const timer = setTimeout(() => app?.process().kill('SIGKILL'), 10_000);
   try {
     await app?.close();

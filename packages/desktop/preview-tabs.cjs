@@ -81,7 +81,7 @@ function createPreviewTabs({ getWindow, headless, emit }) {
     await cdp(t, 'Emulation.setEmulatedMedia', { media: '', features: [{ name: 'prefers-color-scheme', value: scheme || '' }] });
   }
 
-  /** Browser Controller HMR observation (§17.5): enabled before the first load so the HMR socket is seen from its start. */
+  /** Browser Controller HMR observation (§17.5): enabled before the app loads so the HMR socket is seen from its start. */
   async function observeHmr(t) {
     const dbg = t.view.webContents.debugger;
     const pending = [];
@@ -137,6 +137,8 @@ function createPreviewTabs({ getWindow, headless, emit }) {
     if (!headless && w && !w.isDestroyed()) w.contentView.addChildView(view);
     active = tabId;
     layout();
+    // CDP commands never resolve on a webContents with no committed document, so commit about:blank first.
+    await view.webContents.loadURL('about:blank');
     await observeHmr(t);
     await view.webContents.loadURL(url);
     await applyEmulation(t);
