@@ -292,6 +292,31 @@ export function parseDiagnostics(command: string, rawOutput: string, opts: { roo
     .slice(0, opts.limit ?? 30);
 }
 
+/**
+ * §19.4 last resort: only when no parser found anything *and* the command failed, ask a Tier-S model
+ * to extract diagnostics from the output tail (≤ 200 lines). Each result is validated against the
+ * workspace — the file must exist and the line must be within it — so hallucinated locations are dropped.
+ */
+export async function parseDiagnosticsWithFallback(
+  command: string, rawOutput: string, exitCode: number | null,
+  opts: { root?: string; limit?: number; complete?: (prompt: string) => Promise<string>; lineCount?: (file: string) => number | undefined } = {},
+): Promise<Diagnostic[]> {
+  const parsed = parseDiagnostics(command, rawOutput, opts);
+  if (parsed.length || !exitCode || !opts.complete || !opts.lineCount) return parsed;
+  const tail = clean(rawOutput).split('\n').slice(-200).join('\n');
+  const reply = await opts.complete(
+    `Extract compiler/test diagnostics from this output of \`${command}\`. Reply with JSON only: [{"file","line","severity":"error"|"warning","code"?,"message"}]. Use [] if none.\n\n${tail}`,
+  );
+  let items: unknown;
+  try { items = JSON.parse(/\[[\s\S]*\]/.exec(reply)?.[0] ?? '[]'); } catch { return []; }
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter((d): d is Diagnostic => !!d && typeof d.file === 'string' && Number.isInteger(d.line) && typeof d.message === 'string')
+    .filter((d) => { const n = opts.lineCount!(d.file!); return n !== undefined && d.line! >= 1 && d.line! <= n; })
+    .map((d) => ({ source: 'model', file: rel(d.file!), line: d.line, severity: d.severity === 'warning' ? 'warning' : 'error', code: typeof d.code === 'string' ? d.code : undefined, message: d.message }) as Diagnostic)
+    .slice(0, opts.limit ?? 30);
+}
+
 export function formatDiagnostics(diags: Diagnostic[]): string {
   return diags
     .map((d) => `- [${d.source}${d.code ? ` ${d.code}` : ''}] ${d.file ? `${d.file}${d.line ? `:${d.line}${d.column ? `:${d.column}` : ''}` : ''} ` : ''}${d.message}${d.detail ? ` (${d.detail})` : ''}`)
