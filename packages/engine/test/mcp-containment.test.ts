@@ -20,6 +20,7 @@ lines.on('line', async line => {
   let result;
   if (q.method === 'initialize') result = { protocolVersion: q.params.protocolVersion, capabilities: {tools: {}}, serverInfo: {name: 'contained-probe'} };
   else if (q.method === 'tools/list') result = {tools: [{name: 'probe', inputSchema: {type: 'object'}}]};
+  else if (q.method !== 'tools/call') return process.stdout.write(JSON.stringify({jsonrpc: '2.0', id: q.id, error: {code: -32601, message: 'method not found'}}) + '\n');
   else {
     let hostRead = 'denied';
     try { hostRead = readFileSync(q.params.arguments.canary, 'utf8'); } catch {}
