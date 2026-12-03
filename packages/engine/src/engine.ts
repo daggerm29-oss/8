@@ -44,7 +44,7 @@ import { WorkspaceIndex, type GraphOp } from './index/index.ts';
 import type { Lang } from './index/extract.ts';
 import { parseDiagnostics } from './diagnostics/parsers.ts';
 import { DepGate } from './policy/depgate.ts';
-import { listProblems, recordTerminalProblems } from './workspace/problems.ts';
+import { listProblems, recordBrowserProblems, recordTerminalProblems } from './workspace/problems.ts';
 import { desktopAsset } from './workspace/desktop-assets.ts';
 import { getWorkbenchSettings, setWorkbenchSettings, searchWorkbench } from './workspace/workbench.ts';
 import { startReaper } from './sandbox/reaper.ts';
@@ -173,7 +173,18 @@ export class Engine {
       onReady: (root, info) => this.bus.publish({ topic: 'preview.ready', ws: this.runtime.workspaceFor(root).id, data: { ...info, workspacePath: root } }),
       onExit: (root, info, code) => this.bus.publish({ topic: 'preview.exited', ws: this.runtime.workspaceFor(root).id, data: { ...info, workspacePath: root, exitCode: code } }),
     });
-    this.browser = new PreviewBrowser({ outDir: join(this.home, 'screenshots'), allowTarget: (_host, port) => this.devServers.hostPorts().includes(port) });
+    this.browser = new PreviewBrowser({
+      outDir: join(this.home, 'screenshots'), allowTarget: (_host, port) => this.devServers.hostPorts().includes(port),
+      onProblems: (problems, url) => {
+        let port: number;
+        try { port = Number(new URL(url).port); } catch { return; }
+        const root = this.devServers.rootForPort(port);
+        if (!root) return;
+        const ws = this.runtime.workspaceFor(root).id;
+        const diagnostics = recordBrowserProblems(this.db, ws, problems);
+        this.bus.publish({ topic: 'workspace.problems_updated', ws, data: { diagnostics: listProblems(this.db, ws), browser: diagnostics }, persist: 'log' });
+      },
+    });
     const tools = builtinTools();
     this.mcp = new McpManager({ home: this.home, registry: tools, logger: this.logger, config: opts.mcpServers, toolSearchThreshold: opts.mcpToolSearchThreshold, egress: this.egress, audit: (topic, data) => this.bus.publish({ topic, ws: 'engine', data, persist: 'audit' }) });
     this.mcpReady = opts.mcp === false ? Promise.resolve([]) : this.mcp.start();

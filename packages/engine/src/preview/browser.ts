@@ -8,6 +8,7 @@ import { WebSocket } from 'ws';
 import { prefixedId } from '../util/ids.ts';
 import { DEFAULT_RO_PATHS, LocalSandbox, SandboxUnavailableError, sandboxProcAvailable } from '../sandbox/sandbox.ts';
 import { PageSession, type ActionResult, type BrowserAction } from './session.ts';
+import { TelemetryCollector, type BrowserProblem } from './telemetry.ts';
 
 /** In-sandbox ports of the contained browser: DevTools (exposed to the Engine) and the dev-server proxy (inbound). */
 const CDP_PORT = 9222;
@@ -300,13 +301,18 @@ export class PreviewBrowser {
   private readonly allowTarget: (host: string, port: number) => boolean;
   private readonly createSandbox: (dir: string, roPaths: string[]) => LocalSandbox;
   private session?: PageSession;
+  /** Runtime telemetry of the preview tab (F-PRV-3): source-mapped exceptions, Web Vitals, marks, overlay build errors. */
+  telemetry?: TelemetryCollector;
+  private readonly onProblems?: (problems: BrowserProblem[], url: string) => void;
 
   /**
    * `allowTarget` decides which host-loopback ports pages may load (the Engine passes its running dev servers;
    * the default allows any loopback port). Chrome always runs inside a sandbox (F-SBX-2, SEC-1).
+   * `onProblems` receives the tab's current problem list whenever an exception or overlay build error appears or clears.
    */
-  constructor(opts: { outDir: string; chrome?: string | null; allowTarget?: (host: string, port: number) => boolean; createSandbox?: (dir: string, roPaths: string[]) => LocalSandbox }) {
+  constructor(opts: { outDir: string; chrome?: string | null; allowTarget?: (host: string, port: number) => boolean; createSandbox?: (dir: string, roPaths: string[]) => LocalSandbox; onProblems?: (problems: BrowserProblem[], url: string) => void }) {
     this.outDir = opts.outDir;
+    this.onProblems = opts.onProblems;
     this.chrome = opts.chrome === undefined ? findChrome() : opts.chrome;
     this.allowTarget = opts.allowTarget ?? (() => true);
     this.createSandbox = opts.createSandbox ?? ((dir, roPaths) => new LocalSandbox(prefixedId('browser'), dir, { roPaths }));
@@ -352,6 +358,8 @@ export class PreviewBrowser {
       await Promise.all([cdp.send('Page.enable'), cdp.send('Runtime.enable'), cdp.send('Log.enable'), cdp.send('Network.enable'), cdp.send('Accessibility.enable')]);
       await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
       this.session = new PageSession(cdp, { outDir: this.outDir });
+      this.telemetry = new TelemetryCollector(cdp, { onProblems: this.onProblems });
+      await this.telemetry.install();
       return cdp;
     })();
     this.cdp.catch(() => { this.cdp = undefined; this.kill(); });
@@ -483,6 +491,7 @@ export class PreviewBrowser {
     const cdp = this.cdp;
     this.cdp = undefined;
     this.session = undefined;
+    this.telemetry = undefined;
     if (cdp) { try { (await cdp).ws.close(); } catch { /* not connected */ } }
     this.kill();
   }

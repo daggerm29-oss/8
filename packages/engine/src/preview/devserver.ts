@@ -102,6 +102,12 @@ export class DevServers {
     return [...this.running.values()].map((r) => r.info.hostPort);
   }
 
+  /** Workspace root of the running dev server forwarded on `hostPort`. */
+  rootForPort(hostPort: number): string | null {
+    for (const [root, r] of this.running) if (r.info.hostPort === hostPort) return root;
+    return null;
+  }
+
   get(root: string): DevServerInfo | null {
     return this.running.get(root)?.info ?? null;
   }
