@@ -91,7 +91,9 @@ async function forwardLoopback(onConnection: (client: Socket) => void): Promise<
 export class DevServers {
   private readonly running = new Map<string, Running>();
   private readonly starting = new Map<string, Promise<DevServerInfo>>();
-  private readonly o: { egress?: EgressProxy; createSandbox?: (root: string) => LocalSandbox; workspaceId?: (root: string) => string; onReady?: (root: string, info: DevServerInfo) => void; onExit?: (root: string, info: DevServerInfo, code: number | null) => void; persistRecipes?: boolean };
+  private readonly o: { egress?: EgressProxy; createSandbox?: (root: string) => LocalSandbox; workspaceId?: (root: string) => string; onReady?: (root: string, info: DevServerInfo) => void; onExit?: (root: string, info: DevServerInfo, code: number | null) => void; persistRecipes?: boolean;
+    /** Dependency gate (SEC-8) for the start command; a non-allow verdict refuses to launch it. */
+    depGate?: (root: string, command: string) => Promise<{ verdict: 'allow' | 'ask' | 'deny'; reason: string } | null> };
 
   constructor(opts: DevServers['o'] = {}) {
     this.o = opts;
@@ -130,6 +132,8 @@ export class DevServers {
   private async launch(root: string, opts: { timeoutMs?: number; recipe?: DevRecipe }): Promise<DevServerInfo> {
     const recipe = opts.recipe ?? detectDevServer(root);
     if (!recipe) throw new Error('no dev server found: package.json needs a "dev" or "start" script');
+    const dep = this.o.depGate ? await this.o.depGate(root, recipe.command) : null;
+    if (dep && dep.verdict !== 'allow') throw new Error(`denied by policy: ${dep.reason}`);
     const sandbox = this.o.createSandbox ? this.o.createSandbox(root) : new LocalSandbox(prefixedId('dev'), root, { egress: this.o.egress });
     const { servers, hostPort } = await forwardLoopback((client: Socket) => {
       const up = sandbox.connectPort(recipe.port);

@@ -23,7 +23,7 @@ import type { Ledger, ModelRole } from '../models/ledger.ts';
 import { MODEL_ROLES, assertUsable, loadRoleLayers, refString, resolveRoles, type ModelRef, type ResolvedRoles, type RolesInput } from '../models/roles.ts';
 import { route, type StepType } from '../models/router.ts';
 import { ToolScript, type ReplayAdapter, type SessionBundle } from '../replay/bundle.ts';
-import type { DepGate } from '../policy/depgate.ts';
+import { gateUnattended, type DepGate } from '../policy/depgate.ts';
 import { formatHookRuns, hookFailed, hookSummary, loadHooks, loadSkills, runHooks, skillsContext, type Hook } from './skills.ts';
 import { buildEvidence, reverify, type ReverifyResult, type VerificationEvidence } from '../artifacts/evidence.ts';
 import { StatusCode, type Span, type SpanContext, type Tracer } from '../obs/tracing.ts';
@@ -1523,7 +1523,7 @@ export class TaskRuntime {
       }, async (span) => {
         span.setAttributes({ 'model.step_id': origin?.step_id, 'model.ledger.entry': origin?.ledger_entry, 'model.cost_usd': origin?.cost_usd ?? undefined });
         const hooks = replayed || !allowed ? [] : this.hooksFor(sandbox.root);
-        const pre = await runHooks(sandbox, hooks, 'pre_tool', { tool: call.name, args: call.args }, signal);
+        const pre = await this.gatedHooks(sandbox, hooks, 'pre_tool', { tool: call.name, args: call.args }, signal);
         const blocked = pre.find(hookFailed);
         if (pre.length) this.publish(t.id, t.ws, 'hook.ran', { event: 'pre_tool', tool: call.name, runs: pre.map(hookSummary) }, 'audit');
         await this.safePoint(t.id, signal);
@@ -1550,7 +1550,7 @@ export class TaskRuntime {
             })
           : { content: `denied by policy: ${denyReason}`, isError: true, summary: `denied ${call.name}` };
         if (!blocked && hooks.length && !signal.aborted) {
-          const post = await runHooks(sandbox, hooks, 'post_tool', { tool: call.name, args: call.args }, signal);
+          const post = await this.gatedHooks(sandbox, hooks, 'post_tool', { tool: call.name, args: call.args }, signal);
           if (post.length) {
             this.publish(t.id, t.ws, 'hook.ran', { event: 'post_tool', tool: call.name, runs: post.map(hookSummary) }, 'audit');
             res = { ...res, content: `${res.content}\n${formatHookRuns('post_tool', post)}`, provenance: { source: res.provenance?.source ?? 'builtin', trust: 'untrusted', taint: true, origin: 'hook:post_tool' } };
@@ -1588,6 +1588,17 @@ export class TaskRuntime {
     }
   }
 
+  /** Hooks through the dependency gate (SEC-8): no approver is in the loop, so `ask` resolves to deny. */
+  private gatedHooks(sandbox: LocalSandbox, hooks: Hook[], event: Parameters<typeof runHooks>[2], ctx: Parameters<typeof runHooks>[3], signal?: AbortSignal) {
+    const depGate = this.o.depGate;
+    const gate = depGate ? async (command: string) => {
+      const d = await gateUnattended(depGate, command, sandbox.root);
+      if (d) this.o.bus.publish({ topic: 'deps.checked', ws: this.workspaceFor(sandbox.root).id, data: { source: 'hook', event, command: globalRedactor.redact(command).slice(0, 300), verdict: d.verdict, findings: d.findings }, persist: 'audit' });
+      return d;
+    } : undefined;
+    return runHooks(sandbox, hooks, event, ctx, signal, gate);
+  }
+
   private hooksFor(root: string): Hook[] {
     try {
       return loadHooks(root);
@@ -1600,7 +1611,7 @@ export class TaskRuntime {
   /** `session_start` hooks run once per task session: the marker artifact survives pauses, resumes and Engine restarts. */
   private async sessionStartHooks(t: TaskRow, sandbox: LocalSandbox, signal: AbortSignal): Promise<void> {
     if (this.artifacts(t.id, 'hook_output').some((a) => (a.data as { event?: string }).event === 'session_start')) return;
-    const runs = await runHooks(sandbox, this.hooksFor(sandbox.root), 'session_start', {}, signal);
+    const runs = await this.gatedHooks(sandbox, this.hooksFor(sandbox.root), 'session_start', {}, signal);
     if (!runs.length) return;
     this.saveArtifact(t.id, 'hook_output', 'session_start hooks', { event: 'session_start', runs, provenance: { source: 'repo', trust: 'untrusted', taint: true } });
     this.publish(t.id, t.ws, 'hook.ran', { event: 'session_start', runs: runs.map(hookSummary) }, 'audit');
@@ -1618,7 +1629,7 @@ export class TaskRuntime {
       const sandbox = this.sandboxFor(root, 'hook', { purpose: 'pre_commit' });
       let runs;
       try {
-        runs = await runHooks(sandbox, hooks, 'pre_commit', { commitMessage: message });
+        runs = await this.gatedHooks(sandbox, hooks, 'pre_commit', { commitMessage: message });
       } finally {
         await sandbox.stopProcesses();
         sandbox.destroy();
@@ -1632,7 +1643,7 @@ export class TaskRuntime {
 
   private async taskDoneHooks(id: string, sandbox: LocalSandbox, signal: AbortSignal): Promise<void> {
     const t = this.row(id);
-    const runs = await runHooks(sandbox, this.hooksFor(sandbox.root), 'task_done', { status: t.status }, signal);
+    const runs = await this.gatedHooks(sandbox, this.hooksFor(sandbox.root), 'task_done', { status: t.status }, signal);
     if (!runs.length) return;
     this.saveArtifact(id, 'hook_output', 'task_done hooks', { event: 'task_done', status: t.status, runs, provenance: { source: 'repo', trust: 'untrusted', taint: true } });
     this.publish(id, t.ws, 'hook.ran', { event: 'task_done', status: t.status, runs: runs.map(hookSummary) }, 'audit');

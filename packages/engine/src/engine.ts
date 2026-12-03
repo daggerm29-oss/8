@@ -50,7 +50,7 @@ import { explainInstructions } from './context/instructions.ts';
 import { WorkspaceIndex, type GraphOp } from './index/index.ts';
 import type { Lang } from './index/extract.ts';
 import { parseDiagnostics } from './diagnostics/parsers.ts';
-import { DepGate } from './policy/depgate.ts';
+import { DepGate, gateUnattended } from './policy/depgate.ts';
 import { listProblems, recordBrowserProblems, recordTerminalProblems } from './workspace/problems.ts';
 import { TerminalHistory, openTerminal, type Terminal } from './terminal/history.ts';
 import { desktopAsset } from './workspace/desktop-assets.ts';
@@ -179,7 +179,16 @@ export class Engine {
       },
     }, { upstream: opts.egressUpstream });
     this.secretSource = env;
+    const depGate = env.HELIX_DEP_GATE === 'off' ? undefined : new DepGate({ osvUrl: env.HELIX_OSV_URL, npmRegistryUrl: env.HELIX_NPM_REGISTRY_URL, pypiUrl: env.HELIX_PYPI_URL });
+    // Every install path shares the gate (SEC-8): agent shell (runtime), hooks (runtime), dev-server start, MCP stdio launch.
+    const unattended = depGate && ((source: 'dev_server' | 'mcp', ws: () => string) => async (command: string, root: string) => {
+      const d = await gateUnattended(depGate, command, root);
+      if (d) this.bus.publish({ topic: 'deps.checked', ws: ws(), data: { source, command: globalRedactor.redact(command).slice(0, 300), verdict: d.verdict, findings: d.findings }, persist: 'audit' });
+      return d;
+    });
+    const devGate = unattended && ((root: string, command: string) => unattended('dev_server', () => this.runtime.workspaceFor(root).id)(command, root));
     this.devServers = new DevServers({
+      depGate: devGate,
       egress: this.egress, createSandbox: (root) => this.runtime.sandboxFor(root, 'dev', { purpose: 'preview' }),
       workspaceId: (root) => this.runtime.workspaceFor(root).id,
       onReady: (root, info) => this.bus.publish({ topic: 'preview.ready', ws: this.runtime.workspaceFor(root).id, data: { ...info, workspacePath: root } }),
@@ -198,7 +207,7 @@ export class Engine {
       },
     });
     const tools = builtinTools();
-    const mcpOptions = { home: this.home, logger: this.logger, toolSearchThreshold: opts.mcpToolSearchThreshold, egress: this.egress, audit: (topic: string, data: Record<string, unknown>) => this.bus.publish({ topic, ws: 'engine', data, persist: 'audit' }) };
+    const mcpOptions = { home: this.home, logger: this.logger, toolSearchThreshold: opts.mcpToolSearchThreshold, egress: this.egress, audit: (topic: string, data: Record<string, unknown>) => this.bus.publish({ topic, ws: 'engine', data, persist: 'audit' }), depGate: unattended && unattended('mcp', () => 'engine') };
     this.mcp = new McpManager({ ...mcpOptions, registry: tools, config: opts.mcpServers });
     this.workspaceMcp = new WorkspaceMcp(mcpOptions, builtinTools);
     this.mcpReady = opts.mcp === false ? Promise.resolve([]) : this.mcp.start();
@@ -210,7 +219,7 @@ export class Engine {
         return {registry: tools, manager: this.mcp, current: () => true};
       },
       invalidateTools: root => this.workspaceMcp.invalidate(root),
-      depGate: env.HELIX_DEP_GATE === 'off' ? undefined : new DepGate({ osvUrl: env.HELIX_OSV_URL, npmRegistryUrl: env.HELIX_NPM_REGISTRY_URL, pypiUrl: env.HELIX_PYPI_URL }) });
+      depGate });
 
     const now = new Date().toISOString();
     this.db.run('INSERT INTO engine_instances (id, pid, started_at, heartbeat_at) VALUES (?, ?, ?, ?)', this.id, process.pid, now, now);

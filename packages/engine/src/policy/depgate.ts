@@ -5,7 +5,9 @@ import { join } from 'node:path';
  * Dependency gate v0 (F-REV-3, §16.7): before a shell package install runs, resolve each requested
  * package to a version (registry metadata) and query OSV for known vulnerabilities. Vulnerable →
  * workspace policy (`.helix/deps.json` `{"onVulnerable": "deny"|"ask"|"allow"}`, default deny).
- * OSV unreachable → ask. No license, typosquat, age, or install-script checks yet.
+ * OSV unreachable → ask. No license, typosquat, age, or install-script checks yet (R2.14).
+ * Every install path is gated: agent `run_shell`, hooks, dev-server start and MCP stdio launch (R1.36); install
+ * commands run with no secrets or sentinels in their env (`LocalSandbox`).
  */
 
 export type Ecosystem = 'npm' | 'PyPI';
@@ -17,7 +19,10 @@ export interface DepDecision { verdict: 'allow' | 'ask' | 'deny'; reason: string
 const NPM_INSTALL = /(?:^|\s)(?:npm|pnpm|yarn|bun)\s+(?:install|i|add|ci)(?=\s|$)(.*)$/;
 const PIP_INSTALL = /(?:^|\s)(?:(?:uv\s+)?pip3?|python3?\s+-m\s+pip)\s+install(?=\s|$)(.*)$/;
 /** Any other package-manager install we do not parse; fail closed (ask) rather than letting it run unchecked. */
-const OTHER_INSTALL = /(?:^|\s)(?:npx|pnpx|bunx|pipx|poetry|pdm|conda|gem|cargo|go|composer)\s+(?:install|add|get)(?=\s|$)|(?:^|\s)(?:npm|pnpm|yarn|bun)\s+(?:dlx|exec)(?=\s|$)/;
+const OTHER_INSTALL = /(?:^|\s)(?:pipx|poetry|pdm|conda|gem|cargo|go|composer)\s+(?:install|add|get)(?=\s|$)/;
+/** Runners that fetch a package on demand when it is not a local bin (MCP servers are commonly `npx -y <pkg>`). */
+const NPX_RUN = /(?:^|\s)(?:npx|pnpx|bunx|(?:npm|pnpm|yarn|bun)\s+(?:dlx|exec|x))(?=\s|$)(.*)$/;
+const NPX_VALUE_FLAGS = new Set(['-p', '--package', '-c', '--call', '--registry', '--cache']);
 /** npm/pip flags that consume the next token as a value. */
 const NPM_VALUE_FLAGS = new Set(['--registry', '--prefix', '--tag', '--cache', '-C', '--dir', '--filter', '-F']);
 const PIP_VALUE_FLAGS = new Set(['-i', '--index-url', '--extra-index-url', '-t', '--target', '--prefix', '-f', '--find-links', '-c', '--constraint']);
@@ -120,6 +125,30 @@ export function parseInstalls(command: string, root?: string): ParsedInstalls {
       }
       continue;
     }
+    const npx = NPX_RUN.exec(seg);
+    if (npx) {
+      const tokens = npx[1].trim().split(/\s+/).filter(Boolean);
+      const specs: string[] = [];
+      for (let i = 0; i < tokens.length; i++) {
+        const t = tokens[i];
+        if (t === '-p' || t === '--package') { if (tokens[i + 1]) specs.push(tokens[++i]); continue; }
+        const inline = /^--package=(.+)$/.exec(t);
+        if (inline) { specs.push(inline[1]); continue; }
+        if (NPX_VALUE_FLAGS.has(t)) { i++; continue; }
+        if (t === '--') continue;
+        if (t.startsWith('-')) continue;
+        if (!specs.length) specs.push(t);
+        break;
+      }
+      for (const s of specs) {
+        const p = npmSpec(s);
+        if (!p) { unsupported.push(`${s} (local, git or URL package)`); continue; }
+        // A bin already installed in the workspace runs locally; nothing is fetched.
+        if (root && existsSync(join(root, 'node_modules/.bin', p.name.split('/').pop()!))) continue;
+        packages.push(p);
+      }
+      continue;
+    }
     const pip = PIP_INSTALL.exec(seg);
     if (pip) {
       const tokens = pip[1].trim().split(/\s+/).filter(Boolean);
@@ -141,6 +170,26 @@ export function parseInstalls(command: string, root?: string): ParsedInstalls {
     if (OTHER_INSTALL.test(seg)) unsupported.push(seg);
   }
   return { packages: dedupe(packages), unsupported };
+}
+
+/**
+ * True when the command runs a package install, so its install scripts must not see secrets or sentinels (SEC-8).
+ * On-demand runners (`npx <pkg>`) are gated but keep their env: they are the long-lived process (MCP servers use sentinels).
+ */
+export function isInstallCommand(command: string): boolean {
+  return segments(command).some((s) => NPM_INSTALL.test(s) || PIP_INSTALL.test(s) || OTHER_INSTALL.test(s));
+}
+
+export type InstallSource = 'agent' | 'hook' | 'dev_server' | 'mcp';
+
+/**
+ * Gate a command started without an approver in the loop (hooks, dev-server start, MCP server launch). Same checks as
+ * agent `run_shell`; `ask` resolves to deny, as it does for a headless task.
+ */
+export async function gateUnattended(gate: DepGate, command: string, root: string): Promise<DepDecision | null> {
+  const d = await gate.decide(command, root);
+  if (!d || d.verdict !== 'ask') return d;
+  return { ...d, verdict: 'deny', reason: `${d.reason} (no approver for this install; run it from the agent or terminal to approve)` };
 }
 
 /** Packages named by an install command (see `parseInstalls`). */

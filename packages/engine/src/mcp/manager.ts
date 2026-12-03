@@ -171,7 +171,9 @@ export class McpManager {
     /** Org egress allowlist for `org-approved` servers; default `networkAllowlist` in `$HELIX_HOME/org/mcp.json`. */
     orgNetwork?: string[];
     /** Resolves a credential's secret name to its value (vault); values go only to the egress proxy. */
-    resolveSecret?: (name: string) => string | undefined };
+    resolveSecret?: (name: string) => string | undefined;
+    /** Dependency gate (SEC-8) for stdio launch commands (`npx -y <pkg>`); a non-allow verdict fails the server unstarted. */
+    depGate?: (command: string, root: string) => Promise<{ verdict: 'allow' | 'ask' | 'deny'; reason: string } | null> };
   /** Registry names each connected server contributed, so removal and reconnect can unregister exactly those. */
   private readonly serverTools = new Map<string, string[]>();
 
@@ -349,6 +351,10 @@ export class McpManager {
     this.scopes.set(name, scope);
     const trust = { tier: scope.tier, hosts: scope.hosts, credentials: scope.credentials.map((x) => x.env), ...(scope.refused.length ? { refused: scope.refused } : {}), ...(scope.demoted ? { demoted: scope.demoted } : {}) };
     if (!scope.enabled) { this.status.set(name, { name, state: 'disabled', error: 'untrusted MCP server: disabled until promoted', transport, trust, tools: [] }); return; }
+    if (c.command && this.o.depGate) {
+      const dep = await this.o.depGate([c.command, ...(c.args ?? [])].join(' '), c.cwd ?? this.o.home);
+      if (dep && dep.verdict !== 'allow') { this.status.set(name, { name, state: 'failed', error: `denied by policy: ${dep.reason}`, transport, trust, tools: [] }); return; }
+    }
     const bindingKey = `mcp:${name}`;
     if (scope.credentials.length) {
       const missing = !this.o.egress ? 'credentials need the egress proxy' : scope.credentials.find((x) => !this.o.resolveSecret?.(x.secret)) && 'unresolved credential secret';

@@ -86,11 +86,15 @@ export interface HookRun { run: string; exitCode: number | null; output: string;
 export const hookFailed = (r: HookRun): boolean => r.exitCode !== 0 || !!r.denied?.length;
 
 /** Run the hooks for an event (tool name matched against `match` as a full regex) inside the sandbox. */
-export async function runHooks(sandbox: LocalSandbox, hooks: Hook[], event: HookEvent, ctx: { tool?: string; args?: unknown; status?: string; commitMessage?: string }, signal?: AbortSignal): Promise<HookRun[]> {
+export async function runHooks(sandbox: LocalSandbox, hooks: Hook[], event: HookEvent, ctx: { tool?: string; args?: unknown; status?: string; commitMessage?: string }, signal?: AbortSignal,
+  /** Dependency gate (SEC-8): a hook whose command installs a package is checked first; a non-allow verdict fails the hook unrun. */
+  gate?: (command: string) => Promise<{ verdict: 'allow' | 'ask' | 'deny'; reason: string } | null>): Promise<HookRun[]> {
   const out: HookRun[] = [];
   for (const h of hooks) {
     if (h.event !== event) continue;
     if (h.match && ctx.tool !== undefined && !new RegExp(`^(?:${h.match})$`).test(ctx.tool)) continue;
+    const dep = gate ? await gate(h.run) : null;
+    if (dep && dep.verdict !== 'allow') { out.push({ run: h.run, exitCode: 126, output: `denied by policy: ${dep.reason}` }); continue; }
     const env: Record<string, string> = { HELIX_EVENT: event };
     if (ctx.tool !== undefined) env.HELIX_TOOL = ctx.tool;
     if (ctx.args !== undefined) env.HELIX_TOOL_ARGS = JSON.stringify(ctx.args);

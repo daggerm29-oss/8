@@ -19,6 +19,7 @@ import type { SpanRunner } from '../obs/tracing.ts';
 import { wslEnvList, wslExecArgs, wslFromEnv, type WslConfig } from './wsl.ts';
 import { buildRootfs, clientEnv, containerRuntime, describeContainerProbe, removeContainer, removeContainerDirectory, runArgs, type ContainerRuntime } from './container.ts';
 import { bwrapArgv, localOsTool, seatbeltArgv, type LocalOsTool } from './localos.ts';
+import { isInstallCommand } from '../policy/depgate.ts';
 
 export type SandboxBackend = 'local-container' | 'local-unshare' | 'local-os';
 /** `full`: container or namespaced contained root. `light`: `local-os` for a trusted repo (SEC-1). `partial`: WSL (no fs isolation or egress proxy yet, R2.15). */
@@ -871,7 +872,8 @@ export class LocalSandbox {
     return relative(this.root, abs) || '.';
   }
 
-  private env(extra: Record<string, string> = {}): Record<string, string> {
+  /** `install`: package installs (and their lifecycle scripts) get no sentinels; SEC-8 keeps secrets out of install scripts. */
+  private env(extra: Record<string, string> = {}, install = false): Record<string, string> {
     const secrets = new Set(Vault.secretEnvNames());
     const env: Record<string, string> = {};
     for (const k of PASSTHROUGH_ENV) if (process.env[k] && !secrets.has(k)) env[k] = process.env[k]!;
@@ -885,7 +887,7 @@ export class LocalSandbox {
       Object.assign(env, { SSL_CERT_FILE: bundle, CURL_CA_BUNDLE: bundle, REQUESTS_CA_BUNDLE: bundle, GIT_SSL_CAINFO: bundle, NODE_EXTRA_CA_CERTS: `${this.bridgeDir}/helix-ca.pem` });
     }
     for (const [k, v] of Object.entries(extra)) if (!secrets.has(k)) env[k] = v;
-    if (this.egress) Object.assign(env, this.egress.sentinelEnv(this.bindingKey ?? this.root));
+    if (this.egress && !install) Object.assign(env, this.egress.sentinelEnv(this.bindingKey ?? this.root));
     if (this.wsl) {
       delete env.PATH;
       env.WSLENV = wslEnvList(Object.keys(env));
@@ -907,8 +909,9 @@ export class LocalSandbox {
     const inbound = await this.openInbound(opts.inbound ?? []);
     const closeInbound = () => { for (const i of inbound) i.server.close(); };
     await this.quotaSettled();
+    const install = isInstallCommand(command);
     command = this.limitPrefix() + this.prelude(egress, ports, inbound) + command;
-    const env = this.env(opts.env);
+    const env = this.env(opts.env, install);
     const ctr = this.container ? this.containerSpawn(cwd, ['bash', '-c', command], env, false) : null;
     const light = this.localOs ? this.localOsArgv(cwd, command, true) : null;
     const [cmd, args] = this.wsl ? [this.wsl.exe, wslExecArgs(this.wsl, cwd, command)]
@@ -965,10 +968,11 @@ export class LocalSandbox {
     opts.signal?.throwIfAborted();
     if (this.destroyed) throw new Error(`sandbox ${this.id} is destroyed`);
     await this.quotaSettled();
+    const install = isInstallCommand(command);
     command = this.limitPrefix() + this.prelude(egress, opts.exposePorts?.filter((p) => Number.isInteger(p) && p > 0 && p < 65536)) + command;
     const timeoutMs = opts.timeoutMs ?? 120_000;
     const max = opts.maxOutputBytes ?? 256 * 1024;
-    const env = this.env(opts.env);
+    const env = this.env(opts.env, install);
     const ctr = this.container ? this.containerSpawn(cwd, ['bash', '-c', command], env, false) : null;
     const lightArgv = this.localOs ? this.localOsArgv(cwd, command, true) : null;
     const [cmd, args] = this.wsl
