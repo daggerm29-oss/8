@@ -97,7 +97,8 @@ test('streamable HTTP transport: session id, SSE responses, filters, alwaysAllow
     const out = await registry.run('mcp__gh__create_issue', { title: 'bug' }, { signal: new AbortController().signal } as never);
     assert.equal(out.content, 'create_issue:{"title":"bug"}', 'response found after a notification and a server request in the SSE stream');
     assert.ok(srv.log.some((l) => l.rpc === 'response:srv-1'), 'server→client request answered');
-    const after = srv.log.filter((l) => l.rpc && l.rpc !== 'initialize');
+    assert.deepEqual(srv.log.slice(0, 2).map(l => l.rpc), ['server/discover', 'initialize']);
+    const after = srv.log.slice(2).filter(l => l.rpc);
     assert.ok(after.every((l) => l.session === 'sess-123' && l.protocol && l.auth === 'Bearer t0k'), 'session, protocol version and auth header on every later request');
 
     assert.equal(classify('mcp__gh__get_issue', {}).actionClass, 'read');
