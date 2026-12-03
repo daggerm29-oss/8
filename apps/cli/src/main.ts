@@ -28,6 +28,8 @@ Usage:
   helix audit verify              verify the audit hash chain (exit 1 and the first broken row if tampered)
   helix audit export [--category <c>]   print the audit log as JSONL (§26.5 record shape)
   helix trace <task-id>           print a task's span tree (tokens, latency, tool I/O refs)
+  helix pr create --title <t> [--body <b>] [--base <branch>] [--draft]   open a GitHub PR for the current branch (your git credentials)
+  helix commit-message            draft a commit message for the staged diff (Tier-S model)
 
 Options:
   -C, --cwd <dir>         workspace directory (default: current directory)
@@ -161,6 +163,7 @@ export async function main(argv: string[]): Promise<number> {
       model: { type: 'string', short: 'm' }, 'max-steps': { type: 'string' }, budget: { type: 'string' }, allow: { type: 'string', multiple: true },
       json: { type: 'boolean' }, plan: { type: 'boolean' }, quiet: { type: 'boolean', short: 'q' }, help: { type: 'boolean', short: 'h' },
       url: { type: 'string' }, header: { type: 'string', multiple: true }, trusted: { type: 'boolean' }, role: { type: 'string', multiple: true }, category: { type: 'string' },
+      title: { type: 'string' }, body: { type: 'string' }, base: { type: 'string' }, draft: { type: 'boolean' },
     },
   });
   const [cmd, arg] = positionals;
@@ -205,6 +208,16 @@ export async function main(argv: string[]): Promise<number> {
       return 0;
     }
     const ws = resolve(values.cwd ?? process.cwd());
+    if (cmd === 'pr' && arg === 'create') {
+      if (!values.title?.trim()) { process.stderr.write('helix pr create: --title is required\n'); return 2; }
+      const pr = await peer.request<{ number: number; url: string; head: string; base: string }>(Methods.gitCreatePr, { workspacePath: ws, title: values.title, body: values.body ?? '', base: values.base, draft: Boolean(values.draft) });
+      process.stdout.write(opts.json ? `${JSON.stringify(pr)}\n` : `opened #${pr.number} (${pr.head} → ${pr.base}): ${pr.url}\n`);
+      return 0;
+    }
+    if (cmd === 'commit-message') {
+      process.stdout.write(`${(await peer.request<{ message: string }>(Methods.gitCommitMessage, { workspacePath: ws, provider: values.provider, model: values.model })).message}\n`);
+      return 0;
+    }
     if (cmd === 'checkpoints' && arg) {
       for (const c of await peer.request<Array<{ id: string; seq: number; at: string; files: Array<{ path: string; created: boolean }> }>>(Methods.checkpointList, { task: arg }))
         process.stdout.write(`${String(c.seq).padStart(3)}  ${c.id}  ${c.at}  ${c.files.map((f) => `${f.created ? '+' : '~'}${f.path}`).join(' ')}\n`);

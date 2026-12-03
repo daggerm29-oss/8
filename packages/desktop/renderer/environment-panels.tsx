@@ -4,6 +4,7 @@ import { rpc, queryClient, useRpc } from "./rpc";
 import { useWorkbench, type Diagnostic } from "./state";
 import { openFile } from "./explorer";
 import { DesktopPreview } from "./preview-tabs";
+import { HunkList, ScmTools } from "./scm-tools";
 
 export function PreviewPanel() {
   return window.helixDesktop ? <DesktopPreview /> : <BrowserPreview />;
@@ -84,6 +85,7 @@ export function ScmPanel() {
     !!workspace && status.data?.isRepo === true,
   );
   const [message, setMessage] = useState("");
+  const [hunksFor, setHunksFor] = useState<string | null>(null);
   const [result, setResult] = useState("");
   const [busy, setBusy] = useState(false);
   const act = async (method: string) => {
@@ -132,9 +134,18 @@ export function ScmPanel() {
             <button onClick={() => void openFile(file.path)}>
               {file.path}
             </button>
+            {file.worktree === "M" && (
+              <button
+                aria-expanded={hunksFor === file.path}
+                onClick={() => setHunksFor(hunksFor === file.path ? null : file.path)}
+              >
+                {t("hunks_cc35cb")}</button>
+            )}
+            {hunksFor === file.path && <HunkList workspace={workspace} path={file.path} />}
           </li>
         ))}
       </ul>
+      {status.data?.isRepo && <ScmTools workspace={workspace} onMessage={setMessage} />}
       <form
         className="command-form"
         onSubmit={(event) => {
