@@ -34,8 +34,8 @@
 
 ## Current task notes (overwrite when the task changes)
 
-- RESUME HERE: R1.31, `packages/engine/src/mcp/http.ts`, `McpHttpClient.connect`: send modern `server/discover` with per-request metadata and matching HTTP headers, retaining legacy session handling only on legacy fallback. Stdio discovery and legacy fallback landed in 1dff948; modern regression b6cb842.
-- R1.31 still needs extension negotiation, scope precedence with trusted workspace registration, health/backoff/idle lifecycle, and reference conformance. SDK 1.32.2 only advertises up to 2025-11-25; repair the engine lockfile importer (missing peer suffix) and select a modern reference implementation before ticking.
+- RESUME HERE: R1.31, `packages/engine/src/agent/runtime.ts`, `modelTurnBody` and `runTools`: select the same workspace-bound registry and policy map for exposure and dispatch. Wire `registrationsFor(home,{root,trusted})` to the persisted trust decision; test two concurrent roots with colliding tool names and trust revocation. Do not register workspace approvals in process-global `DYNAMIC_CLASS`.
+- `node --test test/mcp-conformance.test.ts` → 5/5 at 8d6e9d7; typecheck passed. HTTP + stdio discovery, extension intersection, official Everything 2.4.0 HTTP echo, real stdio crash/backoff/idle wake and scope resolver verified. Finish live workspace binding and schema-annotated parameter headers before ticking.
 - R1.23 and R1.24 already have ticks and evidence. R1.24/R1.25 fixture setup repaired at c9f656d/11dcb48; telemetry + snapshot-budget passed 5/5, none skipped.
 - R1.15 still requires HTS-lite and a live run. Project settings show `GEMINI_API`; this does not establish GitHub Actions access or quota. Keep PR #23 draft and PR #19 parked.
 
