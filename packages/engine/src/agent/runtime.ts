@@ -1432,7 +1432,7 @@ export class TaskRuntime {
     };
     return { act: async (a) => browser.act(act(a)), screenshot: (path) => browser.screenshot(urlFor(path)), console: (path) => browser.console(urlFor(path)), snapshot: (path, opts) => this.o.tracer.withSpan('snapshot.build', { path: opts?.current ? '(current)' : path ?? '/' }, async (span) => {
         if (opts?.current) urlFor('/');
-        const snap = await browser.snapshot(opts?.current ? undefined : urlFor(path));
+        const snap = await browser.snapshot(opts?.current ? undefined : urlFor(path), { visual: opts?.visual });
         span.setAttributes({ 'snapshot.seq': snap.seq, url: snap.page.url, new_console_errors: snap.console.newErrors.length, failed_requests: snap.network.failed.length, outcome: 'ok' });
         return snap;
       }) };

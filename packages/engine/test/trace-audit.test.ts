@@ -69,7 +69,7 @@ const OPENAI_TURNS: FakeTurn[] = [
 const STUB_SNAPSHOT = {
   v: 1 as const, seq: 1, at: new Date().toISOString(),
   page: { url: 'http://127.0.0.1:9/', title: 'Stub', viewport: { w: 1280, h: 800 }, scroll: { y: 0, maxY: 0 } },
-  ui: { tree: [], textDigest: 'abc' }, console: { newErrors: [], newWarnings: 0 }, network: { failed: [], slow: [], pending: 0 },
+  build: { status: 'ok' }, ui: { tree: [], textDigest: 'abc' }, visual: { phash: '0000000000000000', changedFromPrev: 1 }, console: { newErrors: [], newWarnings: 0 }, network: { failed: [], slow: [], pending: 0 },
 };
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');

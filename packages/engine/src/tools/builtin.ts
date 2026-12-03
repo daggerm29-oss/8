@@ -238,12 +238,12 @@ const previewSnapshot: Tool = {
   spec: {
     name: 'preview_snapshot',
     description: 'Environment Snapshot of a dev-server page: pruned accessibility tree with stable refs (@e…), console errors (deduplicated), and failed/slow network requests. Repeat calls on the same page return only what changed (added/removed/changed refs); pass full: true for the whole tree. Cheaper than a screenshot for checking UI state.',
-    inputSchema: { type: 'object', properties: { ...previewPathSchema.properties, full: { type: 'boolean', description: 'Return the full tree instead of a diff' }, current: { type: 'boolean', description: 'Snapshot the page as it is now (after preview_action) instead of loading path' } } },
+    inputSchema: { type: 'object', properties: { ...previewPathSchema.properties, full: { type: 'boolean', description: 'Return the full tree instead of a diff' }, current: { type: 'boolean', description: 'Snapshot the page as it is now (after preview_action) instead of loading path' }, visual: { type: 'boolean', description: 'Also attach a screenshot (otherwise only a pHash is returned; costs ~1,000 tokens)' } } },
   },
   async run(args, { previewBrowser }) {
     if (!previewBrowser) return { content: 'browser tools are not available in this context', isError: true, summary: 'preview_snapshot unavailable' };
     try {
-      const s = await previewBrowser.snapshot((args as { path?: string }).path, { current: Boolean(args.current) });
+      const s = await previewBrowser.snapshot((args as { path?: string }).path, { current: Boolean(args.current), visual: Boolean(args.visual) });
       return { content: formatSnapshot(s, { full: Boolean(args.full) }), summary: `snapshot #${s.seq} ${s.page.url} · ${s.console.newErrors.length} error(s) · ${s.network.failed.length} failed request(s)${s.diff ? ` · diff +${s.diff.added.length}/-${s.diff.removed.length}/~${s.diff.changed.length}` : ''}` };
     } catch (e) {
       return { content: `snapshot failed: ${(e as Error).message}`, isError: true, summary: 'preview_snapshot failed' };

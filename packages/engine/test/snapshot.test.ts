@@ -29,6 +29,9 @@ test('environment snapshot: pruned AX tree with stable refs, telemetry, and diff
   const browser = new PreviewBrowser({ outDir: mkdtempSync(join(tmpdir(), 'helix-snap-')) });
   try {
     const first = await browser.snapshot(url);
+    assert.equal(first.build.status, 'ok', 'snapshot carries build status (R1.25)');
+    assert.match(first.visual.phash, /^[0-9a-f]{16}$/, 'snapshot carries a pHash (R1.25)');
+    assert.equal(first.visual.imageRef, undefined, 'no image unless requested or changed on a visual task');
     const nodes = flat(first.ui.tree);
     const find = (role: string, name: RegExp) => nodes.find((n) => n.role === role && name.test(n.name ?? ''));
     const heading = find('heading', /^Cart$/);

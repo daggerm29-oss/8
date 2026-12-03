@@ -35,7 +35,7 @@ export interface ToolContext {
     screenshot: (path?: string) => Promise<PreviewCapture & { path: string; bytes: number }>;
     console: (path?: string) => Promise<PreviewCapture>;
     /** `current` snapshots the page as it is now (after actions) instead of loading `path`. */
-    snapshot: (path?: string, opts?: { current?: boolean }) => Promise<EnvironmentSnapshot>;
+    snapshot: (path?: string, opts?: { current?: boolean; visual?: boolean }) => Promise<EnvironmentSnapshot>;
     /** Automation tools on the current page (F-PRV-5, §18.5); navigation targets stay on the dev server. */
     act: (action: BrowserAction) => Promise<ActionResult>;
   };
