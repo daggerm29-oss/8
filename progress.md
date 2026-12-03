@@ -15,7 +15,7 @@
 
 > These are **checklist completion** numbers (ticked items with recorded evidence ÷ all items). They are not a measure of product quality or release readiness; human launch gates in `docs/roadmap.md` are not counted.
 
-**Overall checklist completion: 46%** (93/202 roadmap items)  
+**Overall checklist completion: 47%** (94/202 roadmap items)  
 **Current milestone:** M1 MVP, grounded single agent  
 **Next task:** R1.8b Hard disk quota on `local-container` (F-SBX-5) [§16.4]
 
@@ -24,7 +24,7 @@
 | Milestone | Progress | Items | Status |
 | --- | --- | --- | --- |
 | M0 Foundations | ██████████ 96% | 22/23 | Unfinished (execution postponed) |
-| M1 MVP, grounded single agent | ██████░░░░ 58% | 49/85 | In progress |
+| M1 MVP, grounded single agent | ██████░░░░ 59% | 50/85 | In progress |
 | M2 Precision and efficiency | █████░░░░░ 45% | 22/49 | Partly built early |
 | M3 Parallel and background | ░░░░░░░░░░ 0% | 0/20 | Not started |
 | M4 Team and ecosystem | ░░░░░░░░░░ 0% | 0/16 | Not started |
@@ -36,7 +36,7 @@
 
 - Branch helix/session-2026-11-10-m1-workbench, draft PR #23 (https://github.com/daggerm29-oss/8/pull/23), kept draft: M1 exit gates are not met. PR #19 (M3) parked, untouched.
 - 2026-12-01: R1.20b and R1.22 done; R1.21 built, Blocked (live 23/25 run needs ruby/php/java/go/elixir/hugo/deno toolchains; run `HELIX_DEVSERVER_LIVE=1 node --test test/devserver-frameworks.test.ts` on such a runner) and IMPL-ADR-R1.21 (route the `.helix/env.yaml` write through changeset review).
-- Next: R1.22b (added this session): Vite fixture + `e2e/preview-hmr.spec.ts`; per-port origins need an Engine/main-process `p<port>-<wsid>.localhost` mapping in `preview-tabs.cjs` / devserver forwarder. Then R1.23, R1.24.
+- 2026-12-03: R1.22b done (F-PRV-2 Done): per-port `p<port>-<wsid>.localhost` origins (v4+v6 loopback forwarder), CDP HMR observer in `preview-tabs.cjs`, Vite p95 23 ms. Fixed pre-existing desktop check-i18n failure. Next: R1.23, then R1.24.
 - Packaged e2e runs locally after `sudo dnf install -y xorg-x11-server-Xvfb` (Amazon Linux VM). Run `pnpm install --frozen-lockfile` on a fresh checkout before tests.
 
 ## Ideas parking lot (one line each, max 15 — do not implement)
