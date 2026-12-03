@@ -232,6 +232,8 @@ export const Methods = {
   gitRebaseContinue: 'git.rebaseContinue',
   gitRebaseAbort: 'git.rebaseAbort',
   gitCreatePr: 'git.createPr',
+  /* F-GIT-5 user-initiated git through the shared safeguards (`helix git`) */
+  gitRun: 'git.run',
 } as const;
 
 export const Notifications = {

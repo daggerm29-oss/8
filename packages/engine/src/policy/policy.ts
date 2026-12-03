@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { classifyGitCommand, type GitFinding } from '../workspace/git-safeguards.ts';
 /**
  * Policy engine v0 (F-ORC-4 subset, §10.5, §25.4). Every tool call is classified into an action class
  * and resolved to allow / ask / deny for the task's profile. In the headless profile (`helix -p`) an
@@ -106,16 +107,8 @@ const MATRIX: Record<PolicyProfile, Record<ActionClass, Verdict>> = {
  * need a confirmation; only an explicit per-tool preapproval (`tool:<name>`) still allows them.
  */
 /** Git safeguards (F-GIT-5, §20.6): pushes agents may never make, regardless of profile or preapproval. */
-const DEFAULT_BRANCHES = /^(main|master)$/;
 export function forbiddenGitPush(command: string): string | null {
-  for (const m of command.matchAll(/\bgit\b((?:\s+-[cC]\s+\S+|\s+--?[\w-]+(?:=\S+)?)*)\s+push\b([^;&|\n]*)/g)) {
-    const args = m[2].trim().split(/\s+/).filter(Boolean);
-    if (args.some((a) => /^--(force|force-with-lease|force-if-includes|mirror)(=|$)/.test(a) || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a))) return 'force-push is denied for agents';
-    const refspecs = args.filter((a) => !a.startsWith('-')).slice(1);
-    if (refspecs.some((r) => r.startsWith('+'))) return 'force-push (+refspec) is denied for agents';
-    if (refspecs.some((r) => DEFAULT_BRANCHES.test(r.replace(/^\+/, '').split(':').pop()!.replace(/^refs\/heads\//, '')))) return 'push to the default branch is denied for agents';
-  }
-  return null;
+  return classifyGitCommand(command, 'agent').find((f) => f.verdict === 'deny' && (f.op === 'force-push' || f.op === 'protected-push'))?.reason ?? null;
 }
 
 /** Per-class policy rules (R1.20b, §10.5, §25.4): `{ "fs.write": "ask", "git.push": "deny" }`. */
@@ -166,18 +159,27 @@ export function ruleFor(layers: PolicyLayers | undefined, cls: ApprovalClass): {
   return merged;
 }
 
-export function evaluate(input: { tool: string; args: unknown; profile: PolicyProfile; preapprove?: string[]; sandboxHasNetwork?: boolean; tainted?: boolean; rules?: PolicyLayers }): PolicyDecision {
+/**
+ * `gitFindings`: repository-aware git safeguard results for this call (staged secrets, large deletions; computed by the
+ * runtime with {@link gitRepoFindings}). Git safeguard asks (§20.6) always need a person: preapproval never covers them.
+ */
+export function evaluate(input: { tool: string; args: unknown; profile: PolicyProfile; preapprove?: string[]; sandboxHasNetwork?: boolean; tainted?: boolean; rules?: PolicyLayers; gitFindings?: GitFinding[] }): PolicyDecision {
   const { actionClass } = classify(input.tool, input.args);
   const cls = approvalClass(input.tool, input.args);
-  if (input.tool === 'run_shell') {
-    const forbidden = forbiddenGitPush(String((input.args as { command?: unknown })?.command ?? ''));
-    if (forbidden) return { verdict: 'deny', actionClass, approvalClass: cls, reason: forbidden };
-  }
+  const git = input.tool === 'run_shell' ? [...classifyGitCommand(String((input.args as { command?: unknown })?.command ?? ''), 'agent'), ...(input.gitFindings ?? [])] : [];
+  const gitDeny = git.find((f) => f.verdict === 'deny');
+  if (gitDeny) return { verdict: 'deny', actionClass, approvalClass: cls, reason: gitDeny.reason };
   let { reason } = classify(input.tool, input.args);
   let verdict = MATRIX[input.profile][actionClass];
   if (cls === 'browser.eval' && verdict === 'allow') { verdict = 'ask'; reason = `${reason}; arbitrary JavaScript in the preview page ('browser.eval' defaults to ask, §18.5)`; }
   const rule = ruleFor(input.rules, cls);
   if (rule?.verdict === 'deny') return { verdict: 'deny', actionClass, approvalClass: cls, reason: `${reason}; ${rule.level} policy denies '${cls}'` };
+  const gitAsk = git.find((f) => f.verdict === 'ask');
+  if (gitAsk && verdict !== 'deny') {
+    const why = `${gitAsk.reason} (git safeguard, §20.6)`;
+    if (input.profile === 'headless') return { verdict: 'deny', actionClass, approvalClass: cls, reason: `${why}; headless mode cannot approve it and preapproval does not cover it` };
+    return { verdict: 'ask', actionClass, approvalClass: cls, reason: why };
+  }
   let ruleAsk = false;
   if (rule && verdict !== 'deny' && cls !== 'deploy.production') {
     if (rule.verdict === 'ask' && verdict === 'allow') { verdict = 'ask'; ruleAsk = true; reason = `${reason}; ${rule.level} policy asks for '${cls}'`; }

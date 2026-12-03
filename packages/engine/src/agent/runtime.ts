@@ -40,6 +40,7 @@ import { globalRedactor } from '../util/redact.ts';
 import { unifiedDiff, type FileDiff } from '../util/diff.ts';
 
 import { gitCommit } from '../workspace/git.ts';
+import { assertCommitAllowed, gitRepoFindings } from '../workspace/git-safeguards.ts';
 import { ShadowGit, type ShadowFile } from '../workspace/shadow-git.ts';
 import { Changeset, hostChangesetFs, type ChangesetStatus, type Hunk } from '../workspace/changeset.ts';
 import { taskActivity } from './activity.ts';
@@ -1459,7 +1460,8 @@ export class TaskRuntime {
         this.o.db.run('INSERT INTO tool_calls (id, task, step, call_id, tool, args_json, status, checkpoint, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', toolId, t.id, origin?.step_id ?? 'tools', call.id, call.name, json(call.args), 'running', checkpointId, new Date().toISOString());
       });
       this.emitActivity(t.id);
-      const decision = evaluate({ tool: call.name, args: call.args, profile: t.policy_profile, preapprove, sandboxHasNetwork: sandbox.info().network, tainted, rules });
+      const gitFindings = call.name === 'run_shell' ? gitRepoFindings(sandbox.root, String((call.args as { command?: unknown })?.command ?? ''), 'agent') : undefined;
+      const decision = evaluate({ tool: call.name, args: call.args, profile: t.policy_profile, preapprove, sandboxHasNetwork: sandbox.info().network, tainted, rules, gitFindings });
       let allowed = decision.verdict === 'allow';
       if (decision.verdict === 'ask') allowed = await this.ask(t, call, decision.actionClass, signal);
       let denyReason = decision.reason;
@@ -1577,7 +1579,8 @@ export class TaskRuntime {
    * Commit through the Git panel: `pre_commit` hooks run in a sandbox first and a non-zero exit (or a write outside the hook's
    * declared permissions) blocks the commit. Host-side git still never runs repository hooks (§20.1).
    */
-  async commit(root: string, message: string): Promise<{ sha: string; subject: string }> {
+  async commit(root: string, message: string, opts: { approve?: boolean } = {}): Promise<{ sha: string; subject: string }> {
+    assertCommitAllowed(root, opts);
     const hooks = this.hooksFor(root).filter((h) => h.event === 'pre_commit');
     if (hooks.length) {
       const ws = this.workspaceFor(root);

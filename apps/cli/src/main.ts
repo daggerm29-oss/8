@@ -30,6 +30,8 @@ Usage:
   helix trace <task-id>           print a task's span tree (tokens, latency, tool I/O refs)
   helix pr create --title <t> [--body <b>] [--base <branch>] [--draft]   open a GitHub PR for the current branch (your git credentials)
   helix commit-message            draft a commit message for the staged diff (Tier-S model)
+  helix git [--yes] [--] <args>   run git through the safeguards agents use (force-push, protected branch, reset --hard,
+                                 remote delete, history rewrite, > 50 deletions need --yes; secrets block commit/push)
 
 Options:
   -C, --cwd <dir>         workspace directory (default: current directory)
@@ -155,7 +157,41 @@ async function printPlan(peer: RpcPeer, task: string): Promise<boolean> {
   return true;
 }
 
+/**
+ * `helix git [-C dir] [--yes] [--] <git args...>`: user-initiated git through the Engine's safeguards (F-GIT-5, §20.6),
+ * the same rules agents get. Exit 1 when blocked (deny or secret finding), 2 when approval (`--yes`) is needed.
+ */
+async function gitCommand(argv: string[]): Promise<number> {
+  let cwd = process.cwd();
+  let approve = false;
+  let i = 0;
+  for (; i < argv.length; i++) {
+    if ((argv[i] === '-C' || argv[i] === '--cwd') && argv[i + 1]) cwd = argv[++i];
+    else if (argv[i] === '--yes' || argv[i] === '-y') approve = true;
+    else { if (argv[i] === '--') i++; break; }
+  }
+  const args = argv.slice(i);
+  if (!args.length) { process.stderr.write('usage: helix git [-C dir] [--yes] [--] <git args...>\n'); return 2; }
+  const { peer, stop } = await connect([]);
+  try {
+    const r = await peer.request<{ status: 'ran' | 'needs-approval' | 'blocked'; findings: Array<{ op: string; reason: string }>; exitCode?: number; stdout?: string; stderr?: string }>(
+      Methods.gitRun, { workspacePath: resolve(cwd), args, approve });
+    for (const f of r.findings) process.stderr.write(`  ${r.status === 'ran' ? '✓ approved' : r.status === 'blocked' ? '✗ blocked' : '? needs approval'} [${f.op}] ${f.reason}\n`);
+    if (r.status === 'blocked') return 1;
+    if (r.status === 'needs-approval') { process.stderr.write('helix git: rerun with --yes to approve\n'); return 2; }
+    process.stdout.write(r.stdout ?? '');
+    process.stderr.write(r.stderr ?? '');
+    return r.exitCode ?? 1;
+  } catch (e) {
+    process.stderr.write(`helix git: ${(e as Error).message}\n`);
+    return 1;
+  } finally {
+    await stop();
+  }
+}
+
 export async function main(argv: string[]): Promise<number> {
+  if (argv[0] === 'git') return gitCommand(argv.slice(1));
   const { values, positionals } = parseArgs({
     args: argv, allowPositionals: true,
     options: {
