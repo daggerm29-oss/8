@@ -275,8 +275,9 @@ Terminal and Git
 - [x] **R1.26 Diagnostic parser coverage** (F-TRM-2) [§19.4] — jest/vitest, cargo, mypy, webpack/vite/next, docker; accuracy corpus ≥ 95%.
   - Accept [A-local]: `node --test test/parsers-corpus.test.ts` → corpus of real outputs for tsc, eslint, pytest, jest, vitest, go, cargo, mypy, webpack, vite, next, docker: ≥ 95% of diagnostics parsed with correct file, line, severity, message
   - Evidence: `cd packages/engine && node --test test/parsers-corpus.test.ts` → pass 3/3; corpus 32/32 = 100% diagnostics (file, line, severity, message, code where emitted) across 18 real outputs from 12 tools (tsc, eslint, pytest, jest, vitest, go, cargo human+json, mypy, webpack, vite, next, docker); generic fallback + validated Tier-S tail extraction; commit ff389bb; artifact packages/engine/test/fixtures/parsers/
-- [ ] **R1.27 Terminal history** (F-TRM-1) [§19.2, §19.3] — separate agent and user terminals; command history and exit codes indexed.
+- [x] **R1.27 Terminal history** (F-TRM-1) [§19.2, §19.3] — separate agent and user terminals; command history and exit codes indexed.
   - Accept [A-local]: `node --test test/terminal-history.test.ts` → agent and user terminals are separate PTYs; every command is stored with exit code and searchable through the index
+  - Evidence: `cd packages/engine && node --test test/terminal-history.test.ts test/workbench-fs.test.ts` → 4/4 pass on local-unshare: agent + user terminals are separate real PTYs (shell state isolated), 7 commands stored with exit codes 0/1/7/0/2/0 + cwd + output tail, FTS search by text/failed/kind survives DB reopen; agent cannot type into user terminals, user only Ctrl-C/take-over on agent ones; `terminal.history` RPC returns PTY (Ctrl-C → 130) and terminal.run commands; commit d4ce8b9
 - [ ] **R1.28 Source control completion** (F-GIT-1, FR-28) [§20.1, §20.2] — hunk staging, AI commit message, branches, stash, rebase-assist, PR creation from the workbench and CLI using the user's git credentials.
   - Accept [A-local]: `node --test test/git.test.ts test/scm.test.ts` → stage one hunk of two; AI commit message generated from the staged diff (fake model); create/switch branch; stash and pop; rebase-assist resolves a fixture conflict; `git.createPr` against a local fake GitHub API creates a PR with title and body
 - [ ] **R1.29 Shadow git checkpoints** (F-GIT-2, FR-17, PERF-11) [§20.3] — shadow git object store per step; create ≤ 200 ms, restore ≤ 1 s for 1k files.
@@ -688,7 +689,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | F-PRV-3 | M1 | Done | RED | R1.24 | Evidence: `node --test test/telemetry.test.ts` → pass 2/2 (source-mapped file:line in Problems in 6 ms / 154 ms ≤ 500 ms); commit d3fed0f |
 | F-PRV-4 | M1 | Partial | RED | R1.25 | Agent-level browser-task suite (≥ 50% fewer tokens with live agents, R1.41); fixture caps + observation-level cut pass (snapshot-budget.test 3/3, 91.2% fewer; 8459f23) |
 | F-PRV-5 | M1 | Done | RED | R1.23 | Evidence: `node --test test/browser-automation.test.ts` on CI ci-linux run 47062261499 → ok 12/13/14 (real Chrome, not skipped: every tool by ref, STALE_REF with fresh snapshot, record/replay same state; eval policy-gated; Playwright export); commit 38c8c34 |
-| F-TRM-1 | M1 | Partial | RED | R1.27 | History/exit-code indexing (parking lot) |
+| F-TRM-1 | M1 | Done | RED | R1.27 | Evidence: `cd packages/engine && node --test test/terminal-history.test.ts test/workbench-fs.test.ts` → 4/4 pass on local-unshare: agent + user terminals are separate real PTYs (shell state isolated), 7 commands stored with exit codes 0/1/7/0/2/0 + cwd + output tail, FTS search by text/failed/kind survives DB reopen; agent cannot type into user terminals, user only Ctrl-C/take-over on agent ones; `terminal.history` RPC returns PTY (Ctrl-C → 130) and terminal.run commands; commit d4ce8b9 |
 | F-TRM-2 | M1 | Done | RED | R1.26 | Evidence: `cd packages/engine && node --test test/parsers-corpus.test.ts` → pass 3/3; corpus 32/32 = 100% diagnostics (file, line, severity, message, code where emitted) across 18 real outputs from 12 tools (tsc, eslint, pytest, jest, vitest, go, cargo human+json, mypy, webpack, vite, next, docker); generic fallback + validated Tier-S tail extraction; commit ff389bb; artifact packages/engine/test/fixtures/parsers/ |
 | F-GIT-1 | M1 | Partial | RED | R1.28 | Hunk staging, AI message, branches, stash |
 | F-GIT-2 | M1 | Partial | RED | R1.29 | Not a git object store; perf AC unmeasured |
@@ -767,5 +768,5 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | PERF-12 | M1 | Not started | NI | R1.38; G1.4 | No benchmark; blocker: No fixture |
 | PERF-13 | M1 | Partial | NI | R1.3; R1.38; G1.4 | Local packaged Electron engine→panel event-stream latency p95 = 34 ms ≤ 50 ms across 128 samples (`cd packages/desktop && npx playwright test e2e/monitor.spec.ts` → 1/1; commit 6cfeda8; artifact `evals/results/r1-3-packaged-monitor-2026-11-11.json`); reference-hardware benchmark and ±10% CI regression gate remain R1.38/G1.4 |
 
-Totals: **154 IDs**: Done 39, Partial 71, Not started 44. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
+Totals: **154 IDs**: Done 40, Partial 70, Not started 44. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
 

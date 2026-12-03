@@ -15,7 +15,7 @@
 
 > These are **checklist completion** numbers (ticked items with recorded evidence ÷ all items). They are not a measure of product quality or release readiness; human launch gates in `docs/roadmap.md` are not counted.
 
-**Overall checklist completion: 48%** (97/202 roadmap items)  
+**Overall checklist completion: 49%** (98/202 roadmap items)  
 **Current milestone:** M1 MVP, grounded single agent  
 **Next task:** R1.8b Hard disk quota on `local-container` (F-SBX-5) [§16.4]
 
@@ -24,7 +24,7 @@
 | Milestone | Progress | Items | Status |
 | --- | --- | --- | --- |
 | M0 Foundations | ██████████ 96% | 22/23 | Unfinished (execution postponed) |
-| M1 MVP, grounded single agent | ██████░░░░ 62% | 53/85 | In progress |
+| M1 MVP, grounded single agent | ██████░░░░ 64% | 54/85 | In progress |
 | M2 Precision and efficiency | █████░░░░░ 45% | 22/49 | Partly built early |
 | M3 Parallel and background | ░░░░░░░░░░ 0% | 0/20 | Not started |
 | M4 Team and ecosystem | ░░░░░░░░░░ 0% | 0/16 | Not started |
@@ -48,7 +48,7 @@
 - Workbench: syntax highlighting, CRLF preservation, checkpoint user edits
 - `--verify auto` emitting `{{tests}}` gates
 - Persist demoted model refs per workspace
-- PTY history indexing + live resize
+- PTY live resize
 - Test generation: coverage-driven target picking + test-runner subagent; non-JS default commands
 - Hooks: pre_commit/session_start events, YAML hooks file, skills in tool_search
 - Dep gate: license/typosquat/age/install-script checks, lockfile transitive diff
