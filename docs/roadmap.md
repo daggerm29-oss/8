@@ -136,7 +136,7 @@
   - Requirement status: Partial (F-ORC-4): no batch approval → R1.20
 - [x] Budgets (F-TOK-2)
   - Evidence: legacy, built in sessions 1–16 before evidence rule (see docs/history/progress-sessions-1-16.md)
-  - Requirement status: Partial (F-TOK-2, FR-32): task and day only → R1.33
+  - Requirement status: Done (F-TOK-2, FR-32) via R1.33
 - [x] Role-based models + fallback (F-MDL-4)
   - Evidence: legacy, built in sessions 1–16 before evidence rule (see docs/history/progress-sessions-1-16.md)
 - [x] Diagnostic parsers (F-TRM-2)
@@ -295,8 +295,9 @@ MCP, tokens, models
 - [x] **R1.32 MCP trust tiers, per-server sandbox, pinning** (F-MCP-3, SEC-5, FR-27) [§14.6, §25] — verified / org-approved / user-added / untrusted tiers with network and credential scope; each server in its own sandbox and credential scope; version + hash pinning.
   - Accept [A-local]: `node --test test/mcp-trust.test.ts` → each of 4 tiers gets its network and credential scope; every stdio server runs in its own sandbox with only its bound credentials; a server whose binary hash differs from the pin is refused
   - Evidence: `cd packages/engine && node --test test/mcp-trust.test.ts` → 2/2 pass, 0 skipped (real per-server sandboxes + egress proxy: verified/org-approved/user-added reach only their tier hosts, untrusted disabled with no network/credentials until promoted; each server sees only its own sentinels; pin mismatch and rug-pull file edit refused); MCP/egress/sandbox regressions 51/51; commit 48027d5
-- [ ] **R1.33 Session and org budgets** (FR-32, F-TOK-2) [§29.6] — soft and hard budgets per task, session, day, org; pause and ask.
+- [x] **R1.33 Session and org budgets** (FR-32, F-TOK-2) [§29.6] — soft and hard budgets per task, session, day, org; pause and ask.
   - Accept [A-local]: `node --test test/budgets.test.ts` → soft limit warns and hard limit pauses for each of task, session, day, org; org budget from org policy cannot be raised by a user
+  - Evidence: `cd packages/engine && node --test test/budgets.test.ts` → 5/5 pass (real Engine + fake Gemini: for each of task/session/day/org, call 2 emits soft_threshold, call 3 is blocked before the provider and the task goes to `paused` with a `budget.paused` ask offering raise/downshift/stop; org budget from `policy.json budgets.org` rejects user writes with OrgBudgetLockedError and stays unchanged); models/monitor/ledger/trace regressions 26/26; tsc clean; commit 66af51e
 - [ ] **R1.34 Deterministic-first catalog** (F-TOK-3) [§29.2] — catalog of deterministic tools and a check that fails when an LLM call replaces a catalogued deterministic operation.
   - Accept [A-local]: `node --test test/deterministic-first.test.ts` → catalog lists each deterministic operation; a fixture agent run that asks the model for a catalogued operation (e.g. "find references") is flagged by the check
 - [ ] **R1.35 Gemini completion** (F-MDL-2, F-TOK-4) [§7.1, §7.3] — image parts in the IR (screenshots as images), key validation on entry, deprecated-model hiding, explicit context caching with cache hits in the ledger.
@@ -649,7 +650,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | FR-29 | M1 | Done | FV | R1.30 | Evidence: `node --test test/git-safeguards.test.ts` → pass 4/4 (force push, reset --hard, remote branch delete need explicit approval for agents and CLI); commit cba072f |
 | FR-30 | M1 (instructions), M3 (memory) | Partial | DEF(M3) | R1.14; M3 typed memory | M1 part (R1.14): Evidence: `node --test test/instructions.test.ts` → 6/6, AGENTS.md, HELIX.md and imported CLAUDE.md/.cursor/rules load with documented precedence; commit afb2f31. Missing: typed project memory with user review (M3) |
 | FR-31 | M0 | Done | FV | R0.4 | Evidence: `node --test test/ledger-reconcile.test.ts` → 60/60 rows attributed (agent, task, tool, provider, model, role), tokens + cost within 0.0000% of provider-reported; commit 4d47b3f |
-| FR-32 | M1 | Partial | RED | R1.33 | Session and org scopes |
+| FR-32 | M1 | Done | RED | R1.33 | Evidence: `node --test test/budgets.test.ts` → 5/5 (task/session/day/org soft warn + hard pause; org budget admin-only via policy); commit 66af51e |
 | FR-33 | M1 (all panels except code-intelligence explorer; plan §12 M1), M2 (code-intelligence explorer, F-UI-3) | Partial | RED | R1.1; R1.2; R1.3; R1.6; R2.4 | R1.1 packaged panel smoke and Monaco disk round-trip pass (7a31567). R1.2 Evidence: `cd packages/desktop && npx playwright test e2e/layout.spec.ts e2e/workbench.spec.ts` → 2/2, dock/float/move/resize, profile restore and fuzzy palette; commit 380e22f; artifact evals/results/r1-2-packaged-layout-2026-11-11.json. R1.3 Evidence: `cd packages/desktop && npx playwright test e2e/monitor.spec.ts` → 1/1, live nested activity tree, budgets, leases, checkpoints and controls; commit 6cfeda8; artifact evals/results/r1-3-packaged-monitor-2026-11-11.json. M1 part: Evidence: `cd packages/desktop && npx playwright test e2e/ledger.spec.ts` → 1/1; R1.6 ledger/trace viewer complete, CSV/JSON downloads and authentic R0.5 tree; commit cc9fdbb. Remaining M2 part: Intelligence Explorer (R2.4); keep Partial |
 | FR-34 | M0 | Done | FV | R0.7; G0.1 | Evidence: `cd apps/cli && node --test test/cli.test.ts` → 11/11 pass; YAML run and -p share Engine RPC, JSON/text output, exit 0/2/3; commit 29b8ce6 |
 | FR-35 | M2 (gen), M3 (E2E) | Not started | DEF(M3) | M2 Test generation; M3 E2E from recordings | E2E from recordings |
@@ -707,7 +708,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | F-MCP-4 | M2 | Partial (unverified) | NV | R2.8 | JSONPath projection and resource-version keys not verified |
 | F-MCP-5 | M2 | Done | FV | M2 MCP prompt-injection defense | Evidence: `node --test test/mcp-safety.test.ts` → 3/3 pass; provenance wrapper neutralizes forged tags; tainted output blocks preapproved network follow-up; commit 44604b6 |
 | F-TOK-1 | M0 (ledger), M1 (dashboard) | Done | GREEN | R0.4; R1.6 | M0 part: Evidence: `node --test test/ledger-reconcile.test.ts` → provider reconciliation max delta 0.0000% over 60 responses; commit 4d47b3f; rerun passes. M1 part: Evidence: `cd packages/engine && node --test test/ledger-dashboard.test.ts && cd ../desktop && npx playwright test e2e/ledger.spec.ts` → 1/1 + 1/1; all five dimensions reconcile with ledger.query; scoped CSV/JSON downloads round-trip; unpriced calls explicit and tool shares not double-counted; commit cc9fdbb |
-| F-TOK-2 | M1 | Partial | RED | R1.33 | Session and org scopes |
+| F-TOK-2 | M1 | Done | RED | R1.33 | Evidence: `node --test test/budgets.test.ts` → 5/5 (hard limit pauses and asks, never continues); commit 66af51e |
 | F-TOK-3 | M1 | Partial (unverified) | NV | R1.34 | No catalog or enforcement check |
 | F-TOK-4 | M2 | Partial | RED | R1.35; R2.11 | Explicit provider caching; cache-hit metric. Not on roadmap |
 | F-VIS-1 | M2 | Partial | RED | R2.5 | Plugins, fiber, source maps, real-framework fixtures |
@@ -773,5 +774,5 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | PERF-12 | M1 | Not started | NI | R1.38; G1.4 | No benchmark; blocker: No fixture |
 | PERF-13 | M1 | Partial | NI | R1.3; R1.38; G1.4 | Local packaged Electron engine→panel event-stream latency p95 = 34 ms ≤ 50 ms across 128 samples (`cd packages/desktop && npx playwright test e2e/monitor.spec.ts` → 1/1; commit 6cfeda8; artifact `evals/results/r1-3-packaged-monitor-2026-11-11.json`); reference-hardware benchmark and ±10% CI regression gate remain R1.38/G1.4 |
 
-Totals: **154 IDs**: Done 50, Partial 62, Not started 42. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
+Totals: **154 IDs**: Done 52, Partial 60, Not started 42. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
 

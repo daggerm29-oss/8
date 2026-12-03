@@ -15,7 +15,7 @@
 
 > These are **checklist completion** numbers (ticked items with recorded evidence ÷ all items). They are not a measure of product quality or release readiness; human launch gates in `docs/roadmap.md` are not counted.
 
-**Overall checklist completion: 51%** (103/202 roadmap items)  
+**Overall checklist completion: 51%** (104/202 roadmap items)  
 **Current milestone:** M1 MVP, grounded single agent  
 **Next task:** R1.8b Hard disk quota on `local-container` (F-SBX-5) [§16.4]
 
@@ -24,7 +24,7 @@
 | Milestone | Progress | Items | Status |
 | --- | --- | --- | --- |
 | M0 Foundations | ██████████ 96% | 22/23 | Unfinished (execution postponed) |
-| M1 MVP, grounded single agent | ███████░░░ 69% | 59/85 | In progress |
+| M1 MVP, grounded single agent | ███████░░░ 71% | 60/85 | In progress |
 | M2 Precision and efficiency | █████░░░░░ 45% | 22/49 | Partly built early |
 | M3 Parallel and background | ░░░░░░░░░░ 0% | 0/20 | Not started |
 | M4 Team and ecosystem | ░░░░░░░░░░ 0% | 0/16 | Not started |
@@ -34,7 +34,8 @@
 
 ## Current task notes (overwrite when the task changes)
 
-- RESUME HERE: R1.33 Session and org budgets — next: grep plan.md FR-32/F-TOK-2 and architecture §29.6, then `packages/engine/test/budgets.test.ts` (soft warn / hard pause per task, session, day, org; org budget not raisable by a user).
+- RESUME HERE: R1.34 Deterministic-first catalog — next: add `llm: 'none'|'small'|'routed'` registry for built-in tools (§29.2) and `packages/engine/test/deterministic-first.test.ts`.
+- R1.33 done at 66af51e (budgets 5/5: session = Engine id on ledger rows, org = `policy.json budgets.org`, monthly; hard limit → task `paused` + `budget.paused` ask).
 - R1.32 done at 48027d5 (mcp-trust 2/2; MCP/egress/sandbox regressions 51/51). CI Next fixture fix at 244a7d3 (pinned TS devDeps; Next no longer auto-installs).
 - R1.15 still requires HTS-lite and a live run. Project settings show `GEMINI_API`; this does not establish GitHub Actions access or quota. Keep PR #23 draft and PR #19 parked.
 
