@@ -78,6 +78,8 @@ export interface RuntimeOptions {
   gateway: ModelGateway;
   ledger: Ledger;
   tools: ToolRegistry;
+  toolView?: (root: string, trusted: boolean) => Promise<import('../mcp/workspaces.ts').ToolView>;
+  invalidateTools?: (root: string) => void;
   tracer: Tracer;
   engineId: string;
   blobs?: BlobStore;
@@ -670,6 +672,14 @@ export class TaskRuntime {
   }
 
   /** Tool name of an approval (for "always allow"). */
+  private readonly approvalViews = new Map<string, import('../mcp/workspaces.ts').ToolView>();
+  persistToolApproval(id: string) {
+    const view = this.approvalViews.get(id), tool = this.approvalTool(id);
+    return view?.current() && tool && this.approvals.has(id) ? view.manager.alwaysAllow(tool) : null;
+  }
+
+  private toolView(root: string) { return this.o.toolView?.(root, !!this.workspaceTrust(root)?.trusted); }
+
   approvalTool(approvalId: string): string | undefined {
     return this.o.db.get<{ tool: string }>('SELECT tool FROM approvals WHERE id = ?', approvalId)?.tool;
   }
@@ -680,6 +690,7 @@ export class TaskRuntime {
     this.o.db.run('UPDATE approvals SET status = ?, decision_by = ? WHERE id = ?', approved ? 'approved' : 'denied', by, approvalId);
     const a = this.o.db.get<{ task: string; tool: string; action_class: string }>('SELECT task, tool, action_class FROM approvals WHERE id = ?', approvalId);
     if (a) this.publish(a.task, this.row(a.task).ws, 'approval.decided', { approvalId, tool: a.tool, actionClass: a.action_class, approved, by }, 'audit');
+    this.approvalViews.delete(approvalId);
     this.approvals.delete(approvalId);
     resolve(approved);
   }
@@ -1164,6 +1175,7 @@ export class TaskRuntime {
     const ws = this.workspace(path);
     const trust: WorkspaceTrust | null = p.trusted ? { trusted: true, lightMode: !!p.lightMode, at: new Date().toISOString(), by: 'user' } : null;
     this.o.db.run('UPDATE workspace SET trust_json = ? WHERE id = ?', trust ? json(trust) : null, ws.id);
+    this.o.invalidateTools?.(ws.path);
     this.o.bus.publish({ topic: 'workspace.trust_changed', ws: ws.id, data: { workspacePath: ws.path, trusted: p.trusted, lightMode: !!trust?.lightMode, by: 'user' }, persist: 'audit' });
     return trust;
   }
@@ -1301,7 +1313,8 @@ export class TaskRuntime {
     this.publish(t.id, t.ws, 'task.step', { stepId, index: t.step_count, kind: 'model' });
     this.publish(t.id, t.ws, 'agent.step.started', { stepId, agent: 'primary', index: t.step_count, kind: 'model' });
     const activated = activatedTools(messages.flatMap((m) => m.parts.filter((p): p is Extract<Part, { type: 'tool_result' }> => p.type === 'tool_result' && p.name === TOOL_SEARCH).map((p) => p.content)));
-    const tools = this.o.tools.specs((name) => (t.policy_profile === 'plan' ? PLAN_TOOLS.includes(name) : name !== 'submit_plan' && (!this.o.tools.isDeferred(name) || activated.has(name))));
+    const registry = (await this.toolView(root))?.registry ?? this.o.tools;
+    const tools = registry.specs((name) => (t.policy_profile === 'plan' ? PLAN_TOOLS.includes(name) : name !== 'submit_plan' && (!registry.isDeferred(name) || activated.has(name))));
     const system = systemPrompt(root, this.gateSummary(root, t.verify_command), t.policy_profile, context);
     const compaction = await this.maybeCompact(t, messages, system, tools, stepId, signal);
     const view = this.requestMessages(compactedView(messages, compaction));
@@ -1461,9 +1474,10 @@ export class TaskRuntime {
       });
       this.emitActivity(t.id);
       const gitFindings = call.name === 'run_shell' ? gitRepoFindings(sandbox.root, String((call.args as { command?: unknown })?.command ?? ''), 'agent') : undefined;
-      const decision = evaluate({ tool: call.name, args: call.args, profile: t.policy_profile, preapprove, sandboxHasNetwork: sandbox.info().network, tainted, rules, gitFindings });
+      const view = await this.toolView(sandbox.root);
+      const decision = evaluate({ classes: view?.classes, tool: call.name, args: call.args, profile: t.policy_profile, preapprove, sandboxHasNetwork: sandbox.info().network, tainted, rules, gitFindings });
       let allowed = decision.verdict === 'allow';
-      if (decision.verdict === 'ask') allowed = await this.ask(t, call, decision.actionClass, signal);
+      if (decision.verdict === 'ask') allowed = await this.ask(t, call, decision.actionClass, signal, view);
       let denyReason = decision.reason;
       if (allowed && call.name === 'run_shell' && this.o.depGate && !this.replays.has(t.id)) {
         const dep = await this.o.depGate.decide(String((call.args as { command?: unknown }).command ?? ''), sandbox.root);
@@ -1502,8 +1516,10 @@ export class TaskRuntime {
           ? { content: `blocked by pre_tool hook \`${blocked.run}\` (${blocked.denied?.length ? 'denied write' : `exit ${blocked.exitCode}`})\n${formatHookRuns('pre_tool', pre)}`, isError: true, summary: `hook blocked ${call.name}`, provenance: { source: 'repo', trust: 'untrusted', taint: true, origin: 'hook:pre_tool' } }
           : replayed && allowed
           ? replayed
+          : allowed && view && !view.current()
+          ? {content: 'Workspace tool configuration changed; request the tool again.', isError: true}
           : allowed
-          ? await this.o.tools.run(call.name, call.args, {
+          ? await (view?.registry ?? this.o.tools).run(call.name, call.args, {
               sandbox, signal, index, embedder: this.o.embedder, ledger: this.o.ledger, taskId: t.id,
               trace: (name, attrs, fn) => this.o.tracer.withSpan(name, attrs, fn),
               startDevServer: this.o.devServers ? () => this.o.devServers!.start(sandbox.root) : undefined,
@@ -1647,7 +1663,7 @@ export class TaskRuntime {
     }
   }
 
-  private ask(t: TaskRow, call: Extract<Part, { type: 'tool_call' }>, actionClass: string, signal: AbortSignal): Promise<boolean> {
+  private ask(t: TaskRow, call: Extract<Part, { type: 'tool_call' }>, actionClass: string, signal: AbortSignal, view?: import('../mcp/workspaces.ts').ToolView): Promise<boolean> {
     const script = this.replays.get(t.id);
     if (script) {
       // Interactive replays reuse the recorded human decision instead of waiting for a new approval.
@@ -1666,11 +1682,13 @@ export class TaskRuntime {
         resolve(v);
       };
       const onAbort = () => {
-        this.approvals.delete(approvalId);
+        this.approvalViews.delete(approvalId);
+    this.approvals.delete(approvalId);
         this.o.db.run("UPDATE approvals SET status = 'expired' WHERE id = ? AND status = 'pending'", approvalId);
         resolve(false);
       };
       signal.addEventListener('abort', onAbort, { once: true });
+      if (view) this.approvalViews.set(approvalId, view);
       this.approvals.set(approvalId, done);
     });
   }
