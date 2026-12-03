@@ -269,6 +269,7 @@ Preview and browser
   - Evidence: `cd packages/engine && node --test test/telemetry.test.ts` → pass 2/2 on real Vite 7.1 and Next 16 dev servers + headless Chrome (vite: exception→Problems 6 ms at src/app.ts:2, overlay build error src/app.ts:10; next: 154 ms at app/crash.tsx:4, overlay build error app/crash.tsx:7; vitals ttfb/lcp/cls + marks recorded; errors clear after fix); commit d3fed0f
 - [ ] **R1.25 Snapshot completion** (F-PRV-4, PERF-10) [§18.4, §29.3] — build status, pHash screenshot, token caps (≤ 1,500 full / ≤ 400 diff), ≥ 50% token cut vs screenshot observation.
   - Accept [A-local]: `node --test test/snapshot.test.ts test/snapshot-budget.test.ts` → snapshot includes build status and pHash; full snapshot ≤ 1,500 tokens and diff ≤ 400 on fixtures; tokens ≥ 50% lower than screenshot observation on the browser eval suite; generation p95 ≤ 400 ms
+  - Blocked: needs (a) a host where the contained browser gets a private /proc for `test/snapshot.test.ts` (skips on the v0 VM; CI run on 8459f23 pending) and (b) the browser eval suite, which R1.41 creates (A-live). A-local parts pass: `node --test test/snapshot-budget.test.ts` → 3/3 (36 observations on the automation fixture, web-hello and a Vite dev server: build status + pHash present, full max 155 / diff max 338 tokens, 3,280 vs 37,152 screenshot-every-step tokens = 91.2% fewer, p95 84 ms over 25 generations; commit 8459f23).
 
 Terminal and Git
 - [ ] **R1.26 Diagnostic parser coverage** (F-TRM-2) [§19.4] — jest/vitest, cargo, mypy, webpack/vite/next, docker; accuracy corpus ≥ 95%.
@@ -684,7 +685,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | F-PRV-1 | M1 | Partial | RED | R1.21 | Detection 25/25, recipe persisted (commit 40e013c); missing: ≥ 90% live start+TCP health on the 25-framework set (needs toolchain runner) |
 | F-PRV-2 | M1 | Done | RED | R1.22; R1.22b | Evidence: `npx playwright test e2e/preview-tabs.spec.ts e2e/preview-hmr.spec.ts` → 2 passed (tabs/contexts/presets/emulation/URL bar; Vite HMR p95 23 ms ≤ 1 s, no reload, per-port origins); commit 4fdccb8 |
 | F-PRV-3 | M1 | Done | RED | R1.24 | Evidence: `node --test test/telemetry.test.ts` → pass 2/2 (source-mapped file:line in Problems in 6 ms / 154 ms ≤ 500 ms); commit d3fed0f |
-| F-PRV-4 | M1 | Partial | RED | R1.25 | Build status, pHash, token-size AC, browser-task suite |
+| F-PRV-4 | M1 | Partial | RED | R1.25 | Agent-level browser-task suite (≥ 50% fewer tokens with live agents, R1.41); fixture caps + observation-level cut pass (snapshot-budget.test 3/3, 91.2% fewer; 8459f23) |
 | F-PRV-5 | M1 | Partial | RED | R1.23 | All interaction tools; not scheduled |
 | F-TRM-1 | M1 | Partial | RED | R1.27 | History/exit-code indexing (parking lot) |
 | F-TRM-2 | M1 | Partial | RED | R1.26 | jest/vitest, cargo, mypy, webpack/vite/next, docker; accuracy AC |
@@ -760,10 +761,10 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | PERF-7 | M1 | Partial | RED | R1.38; G1.4 | Watcher exists; 300 ms incremental covered on a 200-file fixture only; no full benchmark |
 | PERF-8 | M1 (import-graph Impact Report; plan §12 M1 exit), M2 (re-met on full graph) | Not started | NI | R1.38; G1.4; R2.2 | No benchmark; blocker: No fixture |
 | PERF-9 | M1 | Not started | NI | R1.8; R1.38; G1.4 | No benchmark; blocker: No suspend/resume |
-| PERF-10 | M1 | Not started | NI | R1.25; R1.38; G1.4 | No benchmark; blocker: No timing assertion |
+| PERF-10 | M1 | Partial | NI | R1.25; R1.38; G1.4 | Reference-hardware p95 (R1.38/G1.4); v0 VM p95 84 ms over 25 generations (snapshot-budget.test; 8459f23) |
 | PERF-11 | M1 | Not started | NI | R1.29; R1.38; G1.4 | No benchmark; blocker: No fixture |
 | PERF-12 | M1 | Not started | NI | R1.38; G1.4 | No benchmark; blocker: No fixture |
 | PERF-13 | M1 | Partial | NI | R1.3; R1.38; G1.4 | Local packaged Electron engine→panel event-stream latency p95 = 34 ms ≤ 50 ms across 128 samples (`cd packages/desktop && npx playwright test e2e/monitor.spec.ts` → 1/1; commit 6cfeda8; artifact `evals/results/r1-3-packaged-monitor-2026-11-11.json`); reference-hardware benchmark and ±10% CI regression gate remain R1.38/G1.4 |
 
-Totals: **154 IDs**: Done 36, Partial 72, Not started 46. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
+Totals: **154 IDs**: Done 36, Partial 73, Not started 45. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
 
