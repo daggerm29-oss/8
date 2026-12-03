@@ -1213,9 +1213,11 @@ export class TaskRuntime {
     const byCommit = new Map<string, string[]>();
     for (const [path, p] of preimage) if (p.ref !== null && p.shadow) byCommit.set(p.shadow, [...(byCommit.get(p.shadow) ?? []), path]);
     let fromShadow = new Map<string, Buffer>();
-    const shadow = byCommit.size ? this.shadowFor(r.ws) : null;
-    if (shadow) {
-      try { fromShadow = shadow.read([...byCommit].map(([commit, paths]) => ({ commit, paths }))); } catch (e) { this.o.logger?.warn('shadow read failed; using blob pre-images', { task, error: (e as Error).message }); }
+    if (byCommit.size) {
+      try {
+        const shadow = this.shadowFor(r.ws);
+        if (shadow) fromShadow = shadow.read([...byCommit].map(([commit, paths]) => ({ commit, paths })));
+      } catch (e) { this.o.logger?.warn('shadow read failed; using blob pre-images', { task, error: (e as Error).message }); }
     }
     const contents = new Map<string, Buffer | null>();
     const saved: Array<{ path: string; before: unknown }> = [];
@@ -1631,9 +1633,9 @@ export class TaskRuntime {
     this.shadowPending.delete(checkpointId);
     const row = this.o.db.get<{ files_json: string; step: string | null }>('SELECT files_json, step FROM checkpoints WHERE id = ?', checkpointId);
     if (!row || row.files_json === '[]') return;
-    const shadow = this.shadowFor(t.ws);
-    if (!shadow) return;
     try {
+      const shadow = this.shadowFor(t.ws);
+      if (!shadow) return;
       const prev = this.o.db.all<{ shadow_commit: string }>('SELECT shadow_commit FROM checkpoints WHERE task = ? AND shadow_commit IS NOT NULL ORDER BY rowid', t.id);
       const sha = shadow.commit(pending, { task: t.id, seq: prev.length, checkpoint: checkpointId, step: row.step }, prev.at(-1)?.shadow_commit);
       this.o.db.run('UPDATE checkpoints SET shadow_commit = ? WHERE id = ?', sha, checkpointId);

@@ -32,7 +32,7 @@ test('PERF-11: 1k-file checkpoint create p95 ≤ 200 ms and restore p95 ≤ 1 s 
   const root = userRepo(1000);
   const before = userState(root);
   const shadow = new ShadowGit(join(tmp('helix-shadow-home-'), 'workspaces', 'ws_1', 'shadow.git'), root);
-  assert.throws(() => new ShadowGit(join(root, '.helix', 'shadow.git'), root), /outside the workspace/);
+  assert.throws(() => new ShadowGit(join(root, '.git', 'helix-shadow'), root), /outside the user's .git/);
   const paths = sh(root, 'ls-files').trim().split('\n');
   assert.equal(paths.length, 1000);
 

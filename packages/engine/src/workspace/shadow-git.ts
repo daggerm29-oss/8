@@ -28,7 +28,7 @@ export class ShadowGit {
   constructor(dir: string, userRoot?: string) {
     this.dir = resolve(dir);
     this.userRoot = userRoot;
-    if (userRoot && !relative(resolve(userRoot), this.dir).startsWith('..')) throw new Error('shadow repository must live outside the workspace');
+    if (userRoot && !relative(resolve(userRoot, '.git'), this.dir).startsWith('..')) throw new Error("shadow repository must live outside the user's .git");
   }
 
   private git(args: string[], input?: string | Buffer): Buffer {
