@@ -400,8 +400,9 @@ export class McpManager {
     this.o.registry.register({
       spec: { name: exposedAs, description, inputSchema: sanitizeSchema(t.inputSchema ?? { type: 'object', properties: {} }) },
       run: async (args, ctx) => {
-        const trusted = scope.annotationsTrusted;
-        const provenance = { source: 'mcp' as const, trust: trusted ? 'trusted' as const : 'untrusted' as const, taint: !trusted, origin: `mcp:${server}/${t.name}` };
+        // SEC-5: tool output is untrusted data at every tier (always framed); taint, which gates later risky actions, follows annotation trust.
+        const trusted = false;
+        const provenance = { source: 'mcp' as const, trust: 'untrusted' as const, taint: !scope.annotationsTrusted, origin: `mcp:${server}/${t.name}` };
         const ttl = c.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS;
         const key = actionClass === 'read' && ttl > 0 ? `${exposedAs}\u0000${stableJson(args)}` : null;
         const hit = key ? this.cache.get(key) : undefined;

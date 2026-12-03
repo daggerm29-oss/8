@@ -8,7 +8,7 @@ import { WebSocket } from 'ws';
 import { Methods, PROTOCOL_VERSION, RpcPeer } from '@helix/protocol';
 import { startFakeProvider } from '@helix/provider-conformance';
 import { Engine, wsTransport } from '../src/engine.ts';
-import { McpManager, exposedName, sanitizeSchema } from '../src/mcp/manager.ts';
+import { McpManager, exposedName, sanitizeSchema, wrapUntrusted } from '../src/mcp/manager.ts';
 import { ToolRegistry } from '../src/tools/registry.ts';
 import { classify, evaluate } from '../src/policy/policy.ts';
 
@@ -54,12 +54,12 @@ test('McpManager: connect, paginated tools/list, call, errors, timeout, policy c
 
     const ctx = { signal: new AbortController().signal } as never;
     const echo = await registry.run('mcp__fake__echo', { text: 'hi' }, ctx);
-    assert.equal(echo.content, 'echo: hi');
+    assert.equal(echo.content, wrapUntrusted('echo: hi', 'mcp:fake/echo'), 'SEC-5: output framed as untrusted at every tier');
     assert.ok(!echo.isError);
     assert.match((await registry.run('mcp__fake__echo', {}, ctx)).content, /args\.text is required/, 'sanitized schema still validates');
     const fail = await registry.run('mcp__fake__fail', {}, ctx);
     assert.equal(fail.isError, true);
-    assert.equal(fail.content, 'boom');
+    assert.equal(fail.content, wrapUntrusted('boom', 'mcp:fake/fail'));
     const slow = await registry.run('mcp__fake__slow', {}, ctx);
     assert.equal(slow.isError, true);
     assert.match(slow.content, /timed out/);

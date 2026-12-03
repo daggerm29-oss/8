@@ -45,8 +45,8 @@ test('read-only results are cached by stable args; errors and non-read tools are
     await mgr.start();
     const a = await registry.run('mcp__fake__echo', { text: 'hi', n: 1 }, ctx());
     const b = await registry.run('mcp__fake__echo', { n: 1, text: 'hi' }, ctx());
-    assert.equal(a.content, 'echo: hi');
-    assert.equal(b.content, 'echo: hi');
+    assert.equal(a.content, wrapUntrusted('echo: hi', 'mcp:fake/echo'), 'SEC-5: output framed as untrusted at every tier');
+    assert.equal(b.content, wrapUntrusted('echo: hi', 'mcp:fake/echo'));
     assert.match(b.summary ?? '', /\(cached\)$/);
     assert.deepEqual(mgr.cacheStats, { hits: 1, misses: 1 });
     await registry.run('mcp__fake__echo', { text: 'other' }, ctx());
@@ -64,7 +64,7 @@ test('read-only results are cached by stable args; errors and non-read tools are
     const big = await registry.run('mcp__fake__echo', { text: long }, ctx());
     assert.equal(big.truncated, true);
     assert.match(big.dataRef ?? '', /^mcpres_[a-f0-9]{16}$/);
-    assert.ok(big.content.startsWith(`echo: ${'L'.repeat(94)}\n[truncated: showing 100 of 456 chars`));
+    assert.ok(big.content.startsWith(`<untrusted-tool-output source="mcp:fake/echo">\necho: ${'L'.repeat(94)}\n[truncated: showing 100 of 456 chars`));
     assert.ok(registry.has(READ_RESULT));
     const page = await registry.run(READ_RESULT, { id: big.dataRef, offset: 100, length: 400 }, ctx());
     assert.equal(page.content, `${'L'.repeat(356)}\n[end of result, 456 chars]`);
