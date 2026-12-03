@@ -78,13 +78,18 @@ export interface A11yNode {
   children?: A11yNode[];
 }
 
-/** Environment Snapshot v1 subset (F-PRV-4, §18.4): no build status, visual pHash, or boxes yet. */
+export interface SnapshotBuildError { source: string; message: string; file?: string; line?: number }
+
+/** Environment Snapshot v1 (F-PRV-4, §18.4); node boxes and source locations (§18.6) are not included yet. */
 export interface EnvironmentSnapshot {
   v: 1;
   seq: number;
   at: string;
   page: { url: string; title: string; viewport: { w: number; h: number }; scroll: { y: number; maxY: number } };
+  build: { status: 'ok' | 'compiling' | 'error'; errors?: SnapshotBuildError[] };
   ui: { tree: A11yNode[]; textDigest: string; focused?: string };
+  /** pHash of the viewport on every snapshot; the image is attached only when requested or changed beyond θ on a visual task. */
+  visual: { phash: string; changedFromPrev: number; imageRef?: { path: string; w: number; h: number; bytes: number } };
   console: { newErrors: ConsoleEntry[]; newWarnings: number };
   network: { failed: NetEvent[]; slow: NetEvent[]; pending: number };
   diff?: { since: number; added: A11yNode[]; removed: A11yNode[]; changed: Array<{ ref: string; field: string; from: string; to: string }> };
@@ -167,26 +172,58 @@ export function diffSnapshots(prev: EnvironmentSnapshot, next: EnvironmentSnapsh
 
 const nodeLine = (n: A11yNode) => `${n.ref} ${n.role}${n.name ? ` "${n.name}"` : ''}${n.value ? ` = "${n.value}"` : ''}${n.state?.length ? ` [${n.state.join(', ')}]` : ''}`;
 
-/** Compact text form for the agent: diff only when a previous snapshot of the URL exists (unless `full`). */
+/** Token caps for the agent-facing snapshot text (plan F-PRV-4): full ≤ 1,500, diff ≤ 400. */
+export const SNAPSHOT_FULL_TOKENS = 1500;
+export const SNAPSHOT_DIFF_TOKENS = 400;
+const LIST_MAX = 5;
+
+/** Token estimate used for observation budgets (~4 chars/token, same rule as the ledger's attribution). */
+export function estimateTokens(text: string): number { return Math.ceil(text.length / 4); }
+
+/** Input tokens of one viewport screenshot (Gemini rule: ≤ 384 px both sides = 258, else 258 per 768 px tile) — the screenshot-observation baseline. */
+export function screenshotTokens(w: number, h: number): number {
+  return w <= 384 && h <= 384 ? 258 : Math.ceil(w / 768) * Math.ceil(h / 768) * 258;
+}
+
+/**
+ * Compact text form for the agent: diff only when a previous snapshot of the URL exists (unless `full`). The
+ * result never exceeds the full/diff token cap: tree or diff lines past the budget collapse into a "… N more" line.
+ */
 export function formatSnapshot(s: EnvironmentSnapshot, opts: { full?: boolean } = {}): string {
-  const out = [`snapshot #${s.seq} ${s.page.url} — "${s.page.title}" viewport ${s.page.viewport.w}x${s.page.viewport.h} scroll ${s.page.scroll.y}/${s.page.scroll.maxY} text ${s.ui.textDigest}${s.ui.focused ? ` focused ${s.ui.focused}` : ''}`];
-  if (s.diff && !opts.full) {
-    const d = s.diff;
-    out.push(`ui diff since #${d.since}: ${d.added.length} added, ${d.removed.length} removed, ${d.changed.length} changed`);
-    for (const n of d.added) out.push(`+ ${nodeLine(n)}`);
-    for (const n of d.removed) out.push(`- ${nodeLine(n)}`);
-    for (const c of d.changed) out.push(`~ ${c.ref} ${c.field}: "${c.from}" → "${c.to}"`);
+  const diffMode = !!s.diff && !opts.full;
+  const head = [`snapshot #${s.seq} ${clip(s.page.url, 120)} — "${clip(s.page.title, 80)}" viewport ${s.page.viewport.w}x${s.page.viewport.h} scroll ${s.page.scroll.y}/${s.page.scroll.maxY} text ${s.ui.textDigest}${s.ui.focused ? ` focused ${s.ui.focused}` : ''}`];
+  head.push(`build: ${s.build.status}${(s.build.errors ?? []).slice(0, 2).map((e) => ` · ${e.file ? `${e.file}${e.line ? `:${e.line}` : ''} ` : ''}${clip(e.message, 160)}`).join('')}`);
+  head.push(`visual: phash ${s.visual.phash} changed ${Math.round(s.visual.changedFromPrev * 100)}%${s.visual.imageRef ? ` image ${s.visual.imageRef.path} (${s.visual.imageRef.w}x${s.visual.imageRef.h})` : ''}`);
+  const lim = diffMode ? 2 : LIST_MAX, cl = diffMode ? 120 : 200;
+  const tail = [`console: ${s.console.newErrors.length} error(s), ${s.console.newWarnings} warning(s)`];
+  for (const e of s.console.newErrors.slice(0, lim)) tail.push(`  [error${e.count > 1 ? ` ×${e.count}` : ''}] ${clip(e.text, cl)}`);
+  if (s.console.newErrors.length > lim) tail.push(`  … ${s.console.newErrors.length - lim} more error(s)`);
+  tail.push(`network: ${s.network.failed.length} failed, ${s.network.slow.length} slow, ${s.network.pending} pending`);
+  const net = [...s.network.failed.map((n) => `  ${n.method} ${clip(n.url, 120)} → ${n.failed ?? n.status}`), ...s.network.slow.map((n) => `  slow ${n.method} ${clip(n.url, 120)} ${n.ms} ms`)];
+  tail.push(...net.slice(0, lim));
+  if (net.length > lim) tail.push(`  … ${net.length - lim} more request(s)`);
+  const body: string[] = [];
+  if (diffMode) {
+    const d = s.diff!;
+    body.push(`ui diff since #${d.since}: ${d.added.length} added, ${d.removed.length} removed, ${d.changed.length} changed`);
+    for (const n of d.added) body.push(`+ ${nodeLine(n)}`);
+    for (const n of d.removed) body.push(`- ${nodeLine(n)}`);
+    for (const c of d.changed) body.push(`~ ${c.ref} ${c.field}: "${clip(c.from, 60)}" → "${clip(c.to, 60)}"`);
   } else {
-    const walk = (nodes: A11yNode[], depth: number) => { for (const n of nodes) { out.push(`${'  '.repeat(depth)}${nodeLine(n)}`); if (n.children) walk(n.children, depth + 1); } };
-    out.push('ui:');
+    const walk = (nodes: A11yNode[], depth: number) => { for (const n of nodes) { body.push(`${'  '.repeat(depth)}${nodeLine(n)}`); if (n.children) walk(n.children, depth + 1); } };
+    body.push('ui:');
     walk(s.ui.tree, 1);
   }
-  out.push(`console: ${s.console.newErrors.length} error(s), ${s.console.newWarnings} warning(s)`);
-  for (const e of s.console.newErrors) out.push(`  [error${e.count > 1 ? ` ×${e.count}` : ''}] ${clip(e.text, 300)}`);
-  out.push(`network: ${s.network.failed.length} failed, ${s.network.slow.length} slow, ${s.network.pending} pending`);
-  for (const n of s.network.failed) out.push(`  ${n.method} ${n.url} → ${n.failed ?? n.status}`);
-  for (const n of s.network.slow) out.push(`  slow ${n.method} ${n.url} ${n.ms} ms`);
-  return out.join('\n');
+  const budget = (diffMode ? SNAPSHOT_DIFF_TOKENS : SNAPSHOT_FULL_TOKENS) * 4;
+  const len = (lines: string[]) => lines.reduce((n, l) => n + l.length + 1, 0);
+  let room = budget - len(head) - len(tail) - 200;
+  const kept: string[] = [];
+  for (let i = 0; i < body.length; i++) {
+    if (body[i].length + 1 > room) { kept.push(`  … ${body.length - i} more ${diffMode ? 'change' : 'node'} line(s) cut to fit the ${diffMode ? SNAPSHOT_DIFF_TOKENS : SNAPSHOT_FULL_TOKENS}-token cap; act on a listed ref, scroll, or request full`); break; }
+    kept.push(body[i]);
+    room -= body[i].length + 1;
+  }
+  return [...head, ...kept, ...tail].join('\n');
 }
 
 /** Element card for select-and-instruct (§18.6): what the agent is told about the clicked element. */
@@ -357,8 +394,9 @@ export class PreviewBrowser {
       const cdp = new Cdp(ws);
       await Promise.all([cdp.send('Page.enable'), cdp.send('Runtime.enable'), cdp.send('Log.enable'), cdp.send('Network.enable'), cdp.send('Accessibility.enable')]);
       await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-      this.session = new PageSession(cdp, { outDir: this.outDir });
-      this.telemetry = new TelemetryCollector(cdp, { onProblems: this.onProblems });
+      const telemetry = new TelemetryCollector(cdp, { onProblems: this.onProblems });
+      this.telemetry = telemetry;
+      this.session = new PageSession(cdp, { outDir: this.outDir, build: () => telemetry.build });
       await this.telemetry.install();
       return cdp;
     })();
@@ -445,11 +483,11 @@ export class PreviewBrowser {
    * Environment Snapshot (F-PRV-4): load `url`, prune the accessibility tree into stable refs, and attach
    * telemetry (F-PRV-3) from this load. A previous snapshot of the same URL yields a ref-level diff.
    */
-  async snapshot(url?: string, opts: { timeoutMs?: number } = {}): Promise<EnvironmentSnapshot> {
+  async snapshot(url?: string, opts: { timeoutMs?: number; visual?: boolean; visualTask?: boolean } = {}): Promise<EnvironmentSnapshot> {
     return this.enqueue(async () => {
       await this.connect();
       if (url) await this.session!.navigate(url, opts.timeoutMs ?? 15_000);
-      return this.session!.snapshot();
+      return this.session!.snapshot({ visual: opts.visual, visualTask: opts.visualTask });
     });
   }
 

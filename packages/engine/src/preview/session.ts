@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { prefixedId } from '../util/ids.ts';
+import { phashDistance, phashPng } from './phash.ts';
 import { diffSnapshots, flatten, pruneAxTree, redactUrl, type A11yNode, type ConsoleEntry, type EnvironmentSnapshot, type NetEvent, type RawAx } from './browser.ts';
 
 /** The CDP surface a page session needs (one page target). */
@@ -46,6 +47,12 @@ export type ActionResult =
 
 const SLOW_MS = 1000;
 const SETTLE_MS = 400;
+/** Width of the downscaled viewport capture hashed on every snapshot, and the pHash change θ that attaches an image on visual tasks. */
+const PHASH_CAPTURE_W = 128;
+const PHASH_THETA = 0.1;
+
+/** Build status source for snapshots (the tab's telemetry overlay detector, F-PRV-3). */
+export interface BuildState { status: 'ok' | 'compiling' | 'error'; errors?: Array<{ source: string; message: string; file?: string; line?: number }> }
 const HMR_LOG = /\[vite\] hot updated|\[HMR\] Updated modules|\[Fast Refresh\] done|\[HMR\] App is up to date/i;
 const NAMED_ROLES = new Set(['button', 'link', 'textbox', 'searchbox', 'checkbox', 'radio', 'combobox', 'listbox', 'menuitem', 'tab', 'switch', 'slider', 'spinbutton', 'img', 'image']);
 
@@ -132,6 +139,7 @@ type Collected = Omit<ConsoleEntry, 'count'>;
 export class PageSession {
   private readonly cdp: CdpLike;
   private readonly outDir: string;
+  private readonly build?: () => BuildState;
   private console: Collected[] = [];
   private navConsole: Collected[] = [];
   private requests = new Map<string, NetEvent & { t0: number; done: boolean; doneAt?: number }>();
@@ -145,9 +153,10 @@ export class PageSession {
   private bindingAdded = false;
   readonly assertions: AssertionRecord[] = [];
 
-  constructor(cdp: CdpLike, opts: { outDir: string }) {
+  constructor(cdp: CdpLike, opts: { outDir: string; build?: () => BuildState }) {
     this.cdp = cdp;
     this.outDir = opts.outDir;
+    this.build = opts.build;
     const push = (e: Collected) => { this.console.push(e); this.navConsole.push(e); if (HMR_LOG.test(e.text)) this.hmrCount++; };
     cdp.on('Network.requestWillBeSent', (p) => {
       const r = p.request as { method: string; url: string };
@@ -233,10 +242,26 @@ export class PageSession {
    * Environment Snapshot of the current page (F-PRV-4): pruned AX tree with stable refs plus console errors and
    * failed/slow requests collected since the previous snapshot of this tab, and a ref-level diff against it.
    */
-  async snapshot(): Promise<EnvironmentSnapshot> {
+  async snapshot(opts: { visual?: boolean; visualTask?: boolean } = {}): Promise<EnvironmentSnapshot> {
     const { tree, focused } = await this.axTree();
     const page = await this.evaluate<{ url: string; title: string; w: number; h: number; y: number; maxY: number; text: string }>(
       '({ url: location.href, title: document.title, w: innerWidth, h: innerHeight, y: Math.round(scrollY), maxY: Math.max(0, document.documentElement.scrollHeight - innerHeight), text: document.body ? document.body.innerText : "" })');
+    const thumb = await this.cdp.send<{ data: string }>('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: page.y, width: Math.max(1, page.w), height: Math.max(1, page.h), scale: Math.min(1, PHASH_CAPTURE_W / Math.max(1, page.w)) } });
+    const phash = phashPng(Buffer.from(thumb.data, 'base64'));
+    const changedFromPrev = this.prev ? phashDistance(this.prev.visual.phash, phash) : 1;
+    let imageRef: EnvironmentSnapshot['visual']['imageRef'];
+    if (opts.visual || (opts.visualTask && changedFromPrev > PHASH_THETA)) {
+      const shot = await this.cdp.send<{ data: string }>('Page.captureScreenshot', { format: 'png' });
+      const buf = Buffer.from(shot.data, 'base64');
+      mkdirSync(this.outDir, { recursive: true });
+      const path = join(this.outDir, `snapshot-${this.seq + 1}-${phash}.png`);
+      writeFileSync(path, buf);
+      imageRef = { path, w: page.w, h: page.h, bytes: buf.length };
+    }
+    const b = this.build?.();
+    const build: EnvironmentSnapshot['build'] = b && b.status !== 'ok'
+      ? { status: b.status, ...(b.errors?.length ? { errors: b.errors.slice(0, 5).map((e) => ({ source: e.source, message: e.message, ...(e.file ? { file: e.file } : {}), ...(e.line !== undefined ? { line: e.line } : {}) })) } : {}) }
+      : { status: 'ok' };
     const deduped: ConsoleEntry[] = [];
     for (const e of this.console) {
       const same = deduped.find((d) => d.level === e.level && d.text === e.text && d.source === e.source);
@@ -246,7 +271,9 @@ export class PageSession {
     const snap: EnvironmentSnapshot = {
       v: 1, seq: ++this.seq, at: new Date().toISOString(),
       page: { url: page.url, title: page.title, viewport: { w: page.w, h: page.h }, scroll: { y: page.y, maxY: page.maxY } },
+      build,
       ui: { tree, textDigest: createHash('sha1').update(page.text).digest('hex').slice(0, 12), ...(focused ? { focused } : {}) },
+      visual: { phash, changedFromPrev, ...(imageRef ? { imageRef } : {}) },
       console: { newErrors: deduped.filter((e) => e.level === 'error'), newWarnings: deduped.filter((e) => e.level === 'warning' || e.level === 'warn').reduce((n, e) => n + e.count, 0) },
       network: { failed: reqs.filter((n) => n.failed || (n.status ?? 0) >= 400), slow: reqs.filter((n) => !n.failed && (n.ms ?? 0) > SLOW_MS), pending: this.pending() },
     };
