@@ -32,12 +32,15 @@ test('concurrent workspace MCP views dispatch and authorize identical names inde
   const roots = ['alpha','beta'].map(label => {
     const root = join(tmp,label); mkdirSync(join(root,'.helix'),{recursive:true});
     const port = (server.address() as import('node:net').AddressInfo).port;
-    writeFileSync(join(root,'.helix','mcp.json'), JSON.stringify({servers:{shared:{url:`http://127.0.0.1:${port}/${label}`,alwaysAllow:label === 'alpha' ? ['who'] : []}}}));
+    const url = `http://127.0.0.1:${port}/${label}`;
+    writeFileSync(join(root,'.helix','mcp.json'), JSON.stringify({servers:{shared:{url,pinnedVersion:'1',alwaysAllow:label === 'alpha' ? ['who'] : []},changed:{url,pinnedVersion:'2'}}}));
     return root;
   });
   const [a,b] = await Promise.all(roots.map(root => views.forRoot(root,true)));
   const tool = 'mcp__shared__who';
   for (const [view, label] of [[a,'alpha'],[b,'beta']] as const) {
+    assert.equal(view.registry.has('mcp__changed__who'),false);
+    assert.match(view.manager.list().find(server => server.name === 'changed')?.error ?? '', /version differs/);
     assert.match(view.registry.specs().find(s => s.name === tool)!.description, new RegExp(label));
     assert.equal(evaluate({tool,args:{},profile:'interactive',classes:view.classes}).verdict,label === 'alpha' ? 'allow' : 'ask');
     const out = await view.registry.run(tool,{}, {signal: new AbortController().signal} as ToolContext);
