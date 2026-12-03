@@ -31,6 +31,7 @@ type McpClient = McpStdioClient | McpHttpClient;
  * *trusted* server annotates `readOnlyHint: true`, which are `read`. Untrusted servers' annotations are ignored.
  */
 export interface McpServerConfig {
+  pinnedVersion?: string;
   command?: string;
   url?: string;
   headers?: Record<string, string>;
@@ -309,7 +310,7 @@ export class McpManager {
         onStderr: (line) => this.o.logger?.info('mcp stderr', { server: name, line: line.slice(0, 500) }),
       });
     const interval = (n: number | undefined, fallback: number) => Number.isSafeInteger(n) && n! > 0 && n! <= 2_147_483_647 ? n! : fallback;
-    const client = new ManagedMcp(create, { healthMs: interval(c.healthIntervalMs, 30_000), idleMs: interval(c.idleTtlMs, 300_000), backoffMs: 1000,
+    const client = new ManagedMcp(create, { pinnedVersion: c.pinnedVersion, healthMs: interval(c.healthIntervalMs, 30_000), idleMs: interval(c.idleTtlMs, 300_000), backoffMs: 1000,
       changed: (state, error) => {
         const s = this.status.get(name);
         if (s) { s.state = state; s.error = error; }
