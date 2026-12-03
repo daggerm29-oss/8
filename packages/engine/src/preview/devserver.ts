@@ -6,8 +6,20 @@ import { prefixedId } from '../util/ids.ts';
 
 export { detectDevServer, detectFramework, persistRecipe, readRecipe, ENV_YAML, type DevRecipe } from './detect.ts';
 
+/**
+ * Distinct origin per forwarded port (§17.3): `p<port>-<wsid>.localhost:<hostPort>` isolates cookies and storage per
+ * app and port (cookies ignore the port, so a shared `127.0.0.1` host would leak them between dev servers).
+ */
+export function previewOrigin(port: number, workspaceId: string, hostPort: number): string {
+  const label = workspaceId.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'ws';
+  return `http://p${port}-${label}.localhost:${hostPort}`;
+}
+
 export interface DevServerInfo {
+  /** Per-port origin URL the preview loads (§17.3). */
   url: string;
+  /** Same forwarder addressed by IP, for clients that cannot resolve `*.localhost`. */
+  loopbackUrl: string;
   hostPort: number;
   port: number;
   command: string;
@@ -22,7 +34,7 @@ export interface DevServerInfo {
 interface Running {
   info: DevServerInfo;
   sandbox: LocalSandbox;
-  server: Server;
+  servers: Server[];
   abort: AbortController;
   exited: Promise<void>;
   log: string[];
@@ -44,6 +56,34 @@ function tcpProbe(sandbox: LocalSandbox, port: number): Promise<boolean> {
   });
 }
 
+const listen = (server: Server, port: number, host: string) => new Promise<void>((res, rej) => {
+  server.once('error', rej);
+  server.listen({ port, host, ipv6Only: host === '::1' }, () => { server.off('error', rej); res(); });
+});
+
+/**
+ * Loopback-only forwarder on one host port for both 127.0.0.1 and ::1: `*.localhost` may resolve to either family
+ * (Node and glibc pick ::1 first), and the origin's port must be the same on both. Retries when ::1 has the port taken;
+ * a host without IPv6 loopback keeps the IPv4 listener only.
+ */
+async function forwardLoopback(onConnection: (client: Socket) => void): Promise<{ servers: Server[]; hostPort: number }> {
+  for (let attempt = 0; ; attempt++) {
+    const v4 = createServer(onConnection);
+    await listen(v4, 0, '127.0.0.1');
+    const hostPort = (v4.address() as { port: number }).port;
+    const v6 = createServer(onConnection);
+    try {
+      await listen(v6, hostPort, '::1');
+      return { servers: [v4, v6], hostPort };
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code === 'EADDRNOTAVAIL' || code === 'EAFNOSUPPORT') return { servers: [v4], hostPort };
+      v4.close();
+      if (attempt >= 4) throw e;
+    }
+  }
+}
+
 /**
  * Managed dev servers, one per workspace (F-PRV-1, §17.2 step 3–4). Each runs as a long-lived command in its own
  * sandbox; the Engine forwards a free host loopback port to the in-sandbox port (§17.3 forwarder, plain TCP).
@@ -51,7 +91,7 @@ function tcpProbe(sandbox: LocalSandbox, port: number): Promise<boolean> {
 export class DevServers {
   private readonly running = new Map<string, Running>();
   private readonly starting = new Map<string, Promise<DevServerInfo>>();
-  private readonly o: { egress?: EgressProxy; createSandbox?: (root: string) => LocalSandbox; onReady?: (root: string, info: DevServerInfo) => void; onExit?: (root: string, info: DevServerInfo, code: number | null) => void; persistRecipes?: boolean };
+  private readonly o: { egress?: EgressProxy; createSandbox?: (root: string) => LocalSandbox; workspaceId?: (root: string) => string; onReady?: (root: string, info: DevServerInfo) => void; onExit?: (root: string, info: DevServerInfo, code: number | null) => void; persistRecipes?: boolean };
 
   constructor(opts: DevServers['o'] = {}) {
     this.o = opts;
@@ -85,7 +125,7 @@ export class DevServers {
     const recipe = opts.recipe ?? detectDevServer(root);
     if (!recipe) throw new Error('no dev server found: package.json needs a "dev" or "start" script');
     const sandbox = this.o.createSandbox ? this.o.createSandbox(root) : new LocalSandbox(prefixedId('dev'), root, { egress: this.o.egress });
-    const server = createServer((client: Socket) => {
+    const { servers, hostPort } = await forwardLoopback((client: Socket) => {
       const up = sandbox.connectPort(recipe.port);
       client.pipe(up);
       up.pipe(client);
@@ -95,9 +135,8 @@ export class DevServers {
       client.on('close', kill);
       up.on('close', kill);
     });
-    await new Promise<void>((res, rej) => { server.once('error', rej); server.listen(0, '127.0.0.1', () => res()); });
-    const hostPort = (server.address() as { port: number }).port;
-    const info: DevServerInfo = { url: `http://127.0.0.1:${hostPort}/`, hostPort, port: recipe.port, command: recipe.command, framework: recipe.framework, sandbox: sandbox.id, startedAt: new Date().toISOString(), recipeSource: recipe.source === 'env.yaml' ? 'env.yaml' : 'detected' };
+    const origin = previewOrigin(recipe.port, this.o.workspaceId?.(root) ?? sandbox.id, hostPort);
+    const info: DevServerInfo = { url: `${origin}/`, loopbackUrl: `http://127.0.0.1:${hostPort}/`, hostPort, port: recipe.port, command: recipe.command, framework: recipe.framework, sandbox: sandbox.id, startedAt: new Date().toISOString(), recipeSource: recipe.source === 'env.yaml' ? 'env.yaml' : 'detected' };
     const abort = new AbortController();
     const log: string[] = [];
     let exitCode: number | null | undefined;
@@ -106,7 +145,7 @@ export class DevServers {
       env: { PORT: String(recipe.port), HOST: '127.0.0.1', BROWSER: 'none' },
       onOutput: (_s, text) => { log.push(text); if (log.length > 200) log.splice(0, log.length - 200); },
     }).then((r) => { exitCode = r.exitCode; }, () => { exitCode = null; });
-    const run: Running = { info, sandbox, server, abort, exited, log };
+    const run: Running = { info, sandbox, servers, abort, exited, log };
     const deadline = Date.now() + (opts.timeoutMs ?? 90_000);
     while (Date.now() < deadline && exitCode === undefined) {
       if (await tcpProbe(sandbox, recipe.port)) {
@@ -130,7 +169,7 @@ export class DevServers {
   private teardown(root: string, run: Running): void {
     if (this.running.get(root) === run) this.running.delete(root);
     run.abort.abort();
-    run.server.close();
+    for (const s of run.servers) s.close();
     void run.exited.then(() => run.sandbox.destroy());
   }
 

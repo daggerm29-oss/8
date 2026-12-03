@@ -40,7 +40,9 @@ test('dev server: fixture app starts in the sandbox and responds on a host local
   const devs = new DevServers({ onReady: (_r, i) => ready.push(i.url) });
   try {
     const info = await devs.start(root, { timeoutMs: 60_000 });
-    assert.match(info.url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
+    assert.match(info.url, /^http:\/\/p3000-[a-z0-9-]+\.localhost:\d+\/$/);
+    assert.equal(info.loopbackUrl, `http://127.0.0.1:${info.hostPort}/`);
+    assert.equal((await fetch(info.loopbackUrl)).status, 200);
     assert.equal(info.port, 3000);
     const res = await fetch(info.url);
     assert.equal(res.status, 200);

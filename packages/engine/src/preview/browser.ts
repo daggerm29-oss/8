@@ -19,7 +19,7 @@ const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
  * to everything else, so page scripts cannot reach the Engine RPC port, other host services, or the internet.
  */
 export function browserProxy(allow: (host: string, port: number) => boolean): (client: Socket) => void {
-  const target = (host: string, port: number) => LOOPBACK.has(host) && Number.isInteger(port) && allow(host, port);
+  const target = (host: string, port: number) => (LOOPBACK.has(host) || /^[a-z0-9-]+\.localhost$/i.test(host)) && Number.isInteger(port) && allow(host, port);
   const server = createHttpServer((req: IncomingMessage, res: ServerResponse) => {
     let url: URL;
     try { url = new URL(req.url ?? ''); } catch { res.writeHead(400).end(); return; }

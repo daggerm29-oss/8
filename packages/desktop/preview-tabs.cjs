@@ -8,6 +8,23 @@
 const { WebContentsView, session } = require('electron');
 const { VIEWPORT_PRESETS, DEVICE_PROFILES, COLOR_SCHEMES } = require('./security.cjs');
 
+/**
+ * HMR websocket messages (§17.5) observed over CDP `Network.webSocketFrameReceived`: the dev server's report that a
+ * rebuild is ready (Vite `update`/`full-reload`, webpack-dev-server `ok`, Next.js `built`).
+ */
+function hmrFrame(payload) {
+  let m;
+  try { m = JSON.parse(payload); } catch { return null; }
+  if (!m || typeof m !== 'object') return null;
+  if (m.type === 'update' && Array.isArray(m.updates)) return { kind: 'update', paths: m.updates.map((u) => String((u && (u.path || u.acceptedPath)) || '')) };
+  if (m.type === 'full-reload') return { kind: 'full-reload', paths: m.path ? [String(m.path)] : [] };
+  if (m.action === 'built' || m.type === 'ok') return { kind: 'update', paths: [] };
+  return null;
+}
+
+/** Console markers frameworks print once an update has been applied in the page. */
+const HMR_APPLIED = [/^\[vite\] hot updated: /, /^\[Fast Refresh\] done/, /^\[HMR\] (Updated modules|App is up to date)/];
+
 function createPreviewTabs({ getWindow, headless, emit }) {
   const tabs = new Map();
   let seq = 0;
@@ -64,8 +81,32 @@ function createPreviewTabs({ getWindow, headless, emit }) {
     await cdp(t, 'Emulation.setEmulatedMedia', { media: '', features: [{ name: 'prefers-color-scheme', value: scheme || '' }] });
   }
 
+  /** Browser Controller HMR observation (§17.5): enabled before the first load so the HMR socket is seen from its start. */
+  async function observeHmr(t) {
+    const dbg = t.view.webContents.debugger;
+    const pending = [];
+    dbg.on('message', (_event, method, params) => {
+      if (method === 'Network.webSocketFrameReceived') {
+        const frame = hmrFrame(params && params.response && params.response.payloadData);
+        if (!frame) return;
+        if (frame.kind === 'full-reload') { emit('preview.hmr', { tabId: t.tabId, kind: 'full-reload', receivedAt: Date.now(), paths: frame.paths }); return; }
+        pending.push({ receivedAt: Date.now(), paths: frame.paths });
+        if (pending.length > 50) pending.shift();
+      } else if (method === 'Runtime.consoleAPICalled') {
+        const text = ((params && params.args) || []).map((a) => (typeof a.value === 'string' ? a.value : '')).join(' ');
+        if (!HMR_APPLIED.some((re) => re.test(text))) return;
+        const appliedAt = Date.now();
+        const update = pending.shift();
+        emit('preview.hmr', { tabId: t.tabId, kind: 'update', receivedAt: update ? update.receivedAt : null, appliedAt, latencyMs: update ? appliedAt - update.receivedAt : null, paths: update ? update.paths : [] });
+      }
+    });
+    await cdp(t, 'Network.enable', {});
+    await cdp(t, 'Runtime.enable', {});
+  }
+
   function track(t) {
     const wc = t.view.webContents;
+    wc.on('did-navigate', (_event, url) => emit('preview.navigated', { tabId: t.tabId, url }));
     const sync = () => {
       try { const u = new URL(wc.getURL()); t.url = u.href; t.origin = u.origin; t.route = u.pathname + u.search; } catch { /* about:blank */ }
     };
@@ -96,6 +137,7 @@ function createPreviewTabs({ getWindow, headless, emit }) {
     if (!headless && w && !w.isDestroyed()) w.contentView.addChildView(view);
     active = tabId;
     layout();
+    await observeHmr(t);
     await view.webContents.loadURL(url);
     await applyEmulation(t);
     emit('preview.tab_opened', { tabId, contextId: ctx });
@@ -159,4 +201,4 @@ function createPreviewTabs({ getWindow, headless, emit }) {
   return { open, navigate, emulate, focus, close, setBounds, list, reattach };
 }
 
-module.exports = { createPreviewTabs };
+module.exports = { createPreviewTabs, hmrFrame };

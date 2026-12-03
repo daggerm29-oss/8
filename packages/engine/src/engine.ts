@@ -169,6 +169,7 @@ export class Engine {
     this.secretSource = env;
     this.devServers = new DevServers({
       egress: this.egress, createSandbox: (root) => this.runtime.sandboxFor(root, 'dev', { purpose: 'preview' }),
+      workspaceId: (root) => this.runtime.workspaceFor(root).id,
       onReady: (root, info) => this.bus.publish({ topic: 'preview.ready', ws: this.runtime.workspaceFor(root).id, data: { ...info, workspacePath: root } }),
       onExit: (root, info, code) => this.bus.publish({ topic: 'preview.exited', ws: this.runtime.workspaceFor(root).id, data: { ...info, workspacePath: root, exitCode: code } }),
     });
