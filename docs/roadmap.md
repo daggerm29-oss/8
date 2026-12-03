@@ -264,8 +264,9 @@ Preview and browser
 - [ ] **R1.23 Browser automation tools** (F-PRV-5, FR-23) [§18.5] — navigate, click, fill, select, press, scroll, hover, wait_for, assert, screenshot(region), eval, record/replay, addressed by snapshot refs; stale refs return an error.
   - Accept [A-local]: `node --test test/browser-automation.test.ts` → on a fixture app every tool (navigate, click, fill, select, press, scroll, hover, wait_for, assert, screenshot region, eval, record, replay) succeeds by ref; a ref from an old snapshot returns `stale_ref`; a recorded flow replays to the same final state
   - Blocked: needs a host where Chrome can get a private /proc (v0 VM skips the test); A-local parts pass on CI (ci-linux run 47062261499 at 38c8c34 → `ok 12` browser-automation, not skipped). Tick after recording that run (or a local Chrome run) as Evidence.
-- [ ] **R1.24 Telemetry completion** (F-PRV-3, FR-22) [§18.2, §18.3] — source-mapped stacks, perf marks, Web Vitals, dev-overlay and build-error detection, Problems panel updated within 500 ms.
+- [x] **R1.24 Telemetry completion** (F-PRV-3, FR-22) [§18.2, §18.3] — source-mapped stacks, perf marks, Web Vitals, dev-overlay and build-error detection, Problems panel updated within 500 ms.
   - Accept [A-local]: `node --test test/telemetry.test.ts` → uncaught error stack maps to original `src/` file:line via source maps; Web Vitals and perf marks recorded; Vite and Next dev-overlay build errors detected as structured events; Problems panel shows a new error ≤ 500 ms after it occurs
+  - Evidence: `cd packages/engine && node --test test/telemetry.test.ts` → pass 2/2 on real Vite 7.1 and Next 16 dev servers + headless Chrome (vite: exception→Problems 6 ms at src/app.ts:2, overlay build error src/app.ts:10; next: 154 ms at app/crash.tsx:4, overlay build error app/crash.tsx:7; vitals ttfb/lcp/cls + marks recorded; errors clear after fix); commit d3fed0f
 - [ ] **R1.25 Snapshot completion** (F-PRV-4, PERF-10) [§18.4, §29.3] — build status, pHash screenshot, token caps (≤ 1,500 full / ≤ 400 diff), ≥ 50% token cut vs screenshot observation.
   - Accept [A-local]: `node --test test/snapshot.test.ts test/snapshot-budget.test.ts` → snapshot includes build status and pHash; full snapshot ≤ 1,500 tokens and diff ≤ 400 on fixtures; tokens ≥ 50% lower than screenshot observation on the browser eval suite; generation p95 ≤ 400 ms
 
@@ -630,7 +631,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | FR-19 | M1 | Done | RED | R0.2; R1.7 | Evidence: `node --test test/redteam-containment.test.ts (CI ubuntu-24.04, HELIX_REDTEAM_REQUIRE_BROWSER=1, CI run 43143536991) → 8/8`; commit e803082 (MCP stdio network denied + scoped credentials; agent shell/tools fail closed, R0.2 66ff487) |
 | FR-20 | M1 | Partial | RED | R1.21 | Detection 25/25 fixtures, TCP health, persisted/reused `.helix/env.yaml`, HMR websocket passthrough (devserver-frameworks.test.ts 3/3, commit 40e013c); missing: live ≥ 23/25 healthy run on real toolchains and in-browser HMR-without-reload check (R1.21 Blocked) |
 | FR-21 | M1 | Done | MISS | R1.22 | Evidence: `npx playwright test e2e/preview-tabs.spec.ts` → 1/1 (multi-tab, isolated sessions, viewport presets, device + media emulation); commit b1fb3ef |
-| FR-22 | M1 | Partial | RED | R1.24 | Build errors / dev-overlay detection; source-mapped stacks |
+| FR-22 | M1 | Done | RED | R1.24 | Evidence: `node --test test/telemetry.test.ts` → pass 2/2 (exceptions + Vite/Next overlay build errors as structured Problems); commit d3fed0f |
 | FR-23 | M1 | Not started | MISS | R1.23 | All interaction tools |
 | FR-24 | M2 | Partial | RED | R2.5 | Compiler plugins, React owner stack, source maps |
 | FR-25 | M1 | Partial | RED | R1.31 | Spec revision: negotiates `2025-06-18`, not 2026-07-28 (`mcp/client.ts:8`); extension negotiation (Tasks, Skills over MCP, MCP Apps) |
@@ -682,7 +683,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | F-SBX-5 | M1 | Partial | RED | R1.8; R1.8a; R1.8b | M1 limits/lifecycle pass on CI (R1.8, commit e803082); hard overlay quota on local-unshare (R1.8a: `HELIX_DISK_QUOTA=hard node --test test/sandbox-lifecycle.test.ts` → disk 3/3; commit 50bde71); remaining: hard quota on local-container (R1.8b), PERF-9 warm-start benchmark (R1.38), hydrate from deps cache |
 | F-PRV-1 | M1 | Partial | RED | R1.21 | Detection 25/25, recipe persisted (commit 40e013c); missing: ≥ 90% live start+TCP health on the 25-framework set (needs toolchain runner) |
 | F-PRV-2 | M1 | Done | RED | R1.22; R1.22b | Evidence: `npx playwright test e2e/preview-tabs.spec.ts e2e/preview-hmr.spec.ts` → 2 passed (tabs/contexts/presets/emulation/URL bar; Vite HMR p95 23 ms ≤ 1 s, no reload, per-port origins); commit 4fdccb8 |
-| F-PRV-3 | M1 | Partial | RED | R1.24 | Source maps, Web Vitals, perf marks, overlay detection, Problems panel |
+| F-PRV-3 | M1 | Done | RED | R1.24 | Evidence: `node --test test/telemetry.test.ts` → pass 2/2 (source-mapped file:line in Problems in 6 ms / 154 ms ≤ 500 ms); commit d3fed0f |
 | F-PRV-4 | M1 | Partial | RED | R1.25 | Build status, pHash, token-size AC, browser-task suite |
 | F-PRV-5 | M1 | Partial | RED | R1.23 | All interaction tools; not scheduled |
 | F-TRM-1 | M1 | Partial | RED | R1.27 | History/exit-code indexing (parking lot) |
@@ -764,5 +765,5 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | PERF-12 | M1 | Not started | NI | R1.38; G1.4 | No benchmark; blocker: No fixture |
 | PERF-13 | M1 | Partial | NI | R1.3; R1.38; G1.4 | Local packaged Electron engine→panel event-stream latency p95 = 34 ms ≤ 50 ms across 128 samples (`cd packages/desktop && npx playwright test e2e/monitor.spec.ts` → 1/1; commit 6cfeda8; artifact `evals/results/r1-3-packaged-monitor-2026-11-11.json`); reference-hardware benchmark and ±10% CI regression gate remain R1.38/G1.4 |
 
-Totals: **154 IDs**: Done 34, Partial 74, Not started 46. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
+Totals: **154 IDs**: Done 36, Partial 72, Not started 46. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
 
