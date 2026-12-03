@@ -32,6 +32,8 @@ type McpClient = McpStdioClient | McpHttpClient;
  */
 export interface McpServerConfig {
   pinnedVersion?: string;
+  /** `sha256:<hex>` of the stdio server's binary and package (see `serverDigest`); a mismatch refuses launch. */
+  pinnedHash?: string;
   command?: string;
   url?: string;
   headers?: Record<string, string>;
@@ -306,7 +308,7 @@ export class McpManager {
     const create = (): McpClient => c.url
       ? new McpHttpClient({ url: c.url, headers: c.headers, requestTimeoutMs: c.timeoutMs })
       : new McpStdioClient({
-        command: c.command!, args: c.args, env: c.env, cwd: c.cwd, requestTimeoutMs: c.timeoutMs, egress: this.o.egress, tool: `mcp:${name}`,
+        command: c.command!, args: c.args, env: c.env, cwd: c.cwd, requestTimeoutMs: c.timeoutMs, egress: this.o.egress, tool: `mcp:${name}`, pinnedHash: c.pinnedHash,
         onStderr: (line) => this.o.logger?.info('mcp stderr', { server: name, line: line.slice(0, 500) }),
       });
     const interval = (n: number | undefined, fallback: number) => Number.isSafeInteger(n) && n! > 0 && n! <= 2_147_483_647 ? n! : fallback;

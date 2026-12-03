@@ -1,9 +1,9 @@
 import type { ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { existsSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, sep } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { delimiter, dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
 import { DEFAULT_RO_PATHS, LocalSandbox, SandboxUnavailableError } from '../sandbox/sandbox.ts';
 import { hostPathDenylist, isDeniedHostPath } from '../vault/vault.ts';
 import type { EgressProxy } from '../sandbox/egress.ts';
@@ -40,6 +40,50 @@ export function serverPackageRoots(command: string, args: string[] = [], sandbox
   }
   return [...roots];
 }
+
+function resolveExecutable(command: string): string | undefined {
+  if (isAbsolute(command)) return existsSync(command) ? realpathSync(command) : undefined;
+  if (command.includes('/')) return undefined;
+  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
+    const candidate = join(dir, command);
+    try { if (statSync(candidate).isFile()) return realpathSync(candidate); } catch { /* not here */ }
+  }
+  return undefined;
+}
+
+const MAX_DIGEST_FILES = 50_000;
+
+/**
+ * Immutable identity of a stdio server (SEC-5, §14.6 version pinning): sha256 over the resolved command binary and
+ * every file of the package roots mounted into its sandbox, keyed by path relative to its root. Symlinks are hashed
+ * by target text, so a swapped link changes the digest. Returns `sha256:<hex>`.
+ */
+export function serverDigest(command: string, args: string[] = [], sandboxRoot?: string): string {
+  const h = createHash('sha256');
+  const exe = resolveExecutable(command);
+  h.update(`exe\0${exe ? createHash('sha256').update(readFileSync(exe)).digest('hex') : `missing:${command}`}\n`);
+  for (const arg of args) {
+    if (isAbsolute(arg) && existsSync(arg) && statSync(arg).isFile()) h.update(`arg\0${arg}\0${createHash('sha256').update(readFileSync(arg)).digest('hex')}\n`);
+  }
+  let files = 0;
+  for (const [i, root] of serverPackageRoots(command, args, sandboxRoot).sort().entries()) {
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir).sort()) {
+        const abs = join(dir, name);
+        const rel = relative(root, abs);
+        const st = lstatSync(abs);
+        if (++files > MAX_DIGEST_FILES) throw new SandboxUnavailableError(`MCP server package '${root}' has more than ${MAX_DIGEST_FILES} files; cannot verify its pin`);
+        if (st.isSymbolicLink()) h.update(`L${i}\0${rel}\0${readlinkSync(abs)}\n`);
+        else if (st.isDirectory()) walk(abs);
+        else if (st.isFile()) h.update(`F${i}\0${rel}\0${createHash('sha256').update(readFileSync(abs)).digest('hex')}\n`);
+      }
+    };
+    walk(root);
+  }
+  return `sha256:${h.digest('hex')}`;
+}
+
+export class McpPinMismatchError extends Error {}
 
 /**
  * Minimal MCP client over stdio (F-MCP-1, Arch §14.1): newline-delimited JSON-RPC 2.0, `initialize` →
@@ -82,6 +126,8 @@ export interface McpStdioOptions {
   egress?: EgressProxy;
   /** Per-tool allowlist identity, `mcp:<server>`. */
   tool?: string;
+  /** `sha256:<hex>` from {@link serverDigest}; checked before every launch (first start, restart, idle wake). */
+  pinnedHash?: string;
 }
 
 export class McpStdioClient {
@@ -112,6 +158,10 @@ export class McpStdioClient {
     if (this.sandbox) throw new Error('MCP client is already connected');
     const root = this.o.cwd ?? (this.ownedRoot = mkdtempSync(join(tmpdir(), 'helix-mcp-root-')));
     const roPaths = serverPackageRoots(this.o.command, this.o.args, root);
+    if (this.o.pinnedHash !== undefined) {
+      const actual = serverDigest(this.o.command, this.o.args, root);
+      if (actual !== this.o.pinnedHash) throw new McpPinMismatchError(`MCP server binary hash ${actual} differs from registration pin; re-approval required`);
+    }
     this.sandbox = new LocalSandbox(`mcp-${randomUUID()}`, root, { roPaths, egress: this.o.egress, egressScope: { ws: 'engine', tool: this.o.tool } });
     if (this.sandbox.isolation !== 'full') throw new SandboxUnavailableError('MCP stdio requires full per-server filesystem and network isolation');
     const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
