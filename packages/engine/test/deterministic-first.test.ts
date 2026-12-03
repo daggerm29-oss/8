@@ -75,7 +75,7 @@ test('a fixture run that asks the model to "find references" is flagged; the det
   assert.equal(flagged.events[0].operation, 'references');
 
   const clean = await run([
-    { toolCalls: [{ name: 'impact', args: { symbol: 'subtract' } }], usage: { input: 100, output: 10 } },
+    { toolCalls: [{ name: 'impact', args: { target: 'subtract' } }], usage: { input: 100, output: 10 } },
     { text: 'Done.', usage: { input: 150, output: 5 } },
   ]);
   assert.equal(clean.explorerCalls, 0);
