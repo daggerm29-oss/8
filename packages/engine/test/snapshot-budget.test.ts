@@ -84,8 +84,8 @@ test('snapshots on fixture apps: build status + pHash, full ≤ 1,500 / diff ≤
   let hello: ChildProcess | undefined;
   // A failed install must release Chrome and the servers, or the open handles hang the whole test run.
   const install = (dir: string, label: string) => {
-    let r = spawnSync('pnpm', ['install', '--ignore-workspace', '--prefer-offline'], { cwd: dir, timeout: 240_000, encoding: 'utf8' });
-    if (r.status !== 0) r = spawnSync('pnpm', ['install', '--ignore-workspace'], { cwd: dir, timeout: 240_000, encoding: 'utf8' });
+    let r = spawnSync('pnpm', ['install', '--ignore-workspace', '--ignore-scripts', '--prefer-offline'], { cwd: dir, timeout: 240_000, encoding: 'utf8' });
+    if (r.status !== 0) r = spawnSync('pnpm', ['install', '--ignore-workspace', '--ignore-scripts'], { cwd: dir, timeout: 240_000, encoding: 'utf8' });
     if (r.status === 0) return;
     close(); shop.close(); kill(hello);
     assert.fail(`${label} fixture install exited ${r.status}: ${`${r.stderr}\n${r.stdout}`.trim().slice(-2000)}`);
