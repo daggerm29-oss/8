@@ -573,18 +573,26 @@ export class LocalSandbox {
     let threshold = step(0);
     let checking = false;
     let lastDu = Date.now();
+    let lastUsed = 0;
+    let rate = 0;
     const timer = setInterval(() => {
       if (checking) return;
       if (this.destroyed || !this.processes.size) { clearInterval(timer); if (this.diskTimer === timer) this.diskTimer = null; return; }
-      // statfs is filesystem-wide: deferred frees elsewhere can hide writes, so du also runs back-to-back (≥ 50 ms apart).
-      const suspect = anchor.used + (anchor.free - free()) > threshold;
-      if (!suspect && Date.now() - lastDu < 50) return;
+      // statfs is filesystem-wide: frees by other host writers can hide the sandbox's writes, so du also runs every 50 ms,
+      // and the growth rate du measured projects usage past the next unfrozen du (+ its own run time) to decide freezing.
+      const now = Date.now();
+      const projected = lastUsed + rate * (now - lastDu + 100);
+      const suspect = anchor.used + (anchor.free - free()) > threshold || projected > threshold;
+      if (!suspect && now - lastDu < 50) return;
       checking = true;
       void (async () => {
         const frozeHere = suspect && !!this.cg && !this.suspended;
         if (frozeHere) await this.cg!.freeze().catch(() => {});
         const used = (await duBytesAsync(dirs)) - this.diskWatch!.baseline;
-        lastDu = Date.now();
+        const at = Date.now();
+        rate = Math.max(0, (used - lastUsed) / Math.max(1, at - lastDu));
+        lastUsed = used;
+        lastDu = at;
         if (used > quota) {
           this.diskHits++;
           this.cg?.kill();

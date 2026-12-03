@@ -82,6 +82,30 @@ test('disk filler is stopped by the quota', async () => {
   }
 });
 
+test('disk filler is stopped by the quota while other host writers free space on the same filesystem', async () => {
+  if (process.env.HELIX_DISK_QUOTA === 'hard') return;
+  // statfs is filesystem-wide: a host process freeing space hides the sandbox's writes from the cheap check (CI #394).
+  const churnDir = newWs();
+  const churn = spawn('bash', ['-c', 'while :; do head -c 67108864 /dev/zero > c; sync c; rm -f c; done'], { cwd: churnDir, stdio: 'ignore' });
+  try {
+    for (let run = 0; run < 3; run++) {
+      const ws = newWs();
+      const sbx = new LocalSandbox(`life-disk-churn-${process.pid}-${run}`, ws, { limits: { diskBytes: 32 * MiB } });
+      try {
+        requireLimit(sbx, 'disk');
+        const many = await sbx.exec('i=0; while :; do head -c 4194304 /dev/zero > f$i || exit 9; i=$((i+1)); done', { timeoutMs: 30_000 });
+        assert.equal(many.timedOut, false, 'multi-file filler killed by the quota watcher, not the timeout');
+        const used = readdirSync(ws).filter((n) => /^f\d+$/.test(n)).length * 4 * MiB;
+        assert.ok(used <= 32 * MiB + 16 * MiB, `run ${run}: filler stopped near the quota under host churn (${used} bytes written)`);
+      } finally {
+        sbx.destroy();
+      }
+    }
+  } finally {
+    churn.kill('SIGKILL');
+  }
+});
+
 /** R1.8a: the writable layer sits on a size-limited filesystem, so fillers get ENOSPC at the byte, not after a sample. */
 async function hardDiskQuota(): Promise<void> {
   const ws = newWs();

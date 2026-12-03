@@ -32,6 +32,8 @@ export function browserProxy(allow: (host: string, port: number) => boolean): (c
     req.pipe(up);
   });
   server.on('connect', (req: IncomingMessage, client: Socket, head: Buffer) => {
+    // The HTTP server drops its socket listeners on CONNECT; Chrome may already have closed a refused probe tunnel.
+    client.on('error', () => client.destroy());
     const m = /^(\[[^\]]+\]|[^:]+):(\d+)$/.exec(req.url ?? '');
     if (!m || !target(m[1], Number(m[2]))) { client.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
     const up = netConnect(Number(m[2]), '127.0.0.1', () => { client.write('HTTP/1.1 200 Connection Established\r\n\r\n'); if (head.length) up.write(head); up.pipe(client); client.pipe(up); });
