@@ -3,6 +3,7 @@ import { t } from "./i18n";
 import { rpc, useRpc } from "./rpc";
 import { useWorkbench } from "./state";
 
+const ROOT_ROUTE = "/";
 type PreviewTab = { tabId: string; origin: string; route: string; url: string; viewport: string; deviceProfile: string; colorScheme: string; contextId: string; active: boolean };
 type TabList = { tabs: PreviewTab[]; active: string | null };
 type Route = { path: string; method: string; framework: string };
@@ -125,7 +126,7 @@ export function DesktopPreview() {
           list="preview-routes"
           value={address}
           onChange={(event) => setAddress(event.target.value)}
-          placeholder="/"
+          placeholder={ROOT_ROUTE}
           spellCheck={false}
         />
         <datalist id="preview-routes">

@@ -1,0 +1,61 @@
+{
+  "task": "R1.22b",
+  "framework": "vite",
+  "edits": 10,
+  "budgetMs": 1000,
+  "p95VisibleMs": 23,
+  "maxVisibleMs": 23,
+  "latencies": [
+    {
+      "edit": 1,
+      "visibleMs": 20,
+      "appliedMs": 6
+    },
+    {
+      "edit": 2,
+      "visibleMs": 16,
+      "appliedMs": 4
+    },
+    {
+      "edit": 3,
+      "visibleMs": 23,
+      "appliedMs": 8
+    },
+    {
+      "edit": 4,
+      "visibleMs": 12,
+      "appliedMs": 4
+    },
+    {
+      "edit": 5,
+      "visibleMs": 20,
+      "appliedMs": 4
+    },
+    {
+      "edit": 6,
+      "visibleMs": 10,
+      "appliedMs": 3
+    },
+    {
+      "edit": 7,
+      "visibleMs": 6,
+      "appliedMs": 4
+    },
+    {
+      "edit": 8,
+      "visibleMs": 16,
+      "appliedMs": 3
+    },
+    {
+      "edit": 9,
+      "visibleMs": 7,
+      "appliedMs": 3
+    },
+    {
+      "edit": 10,
+      "visibleMs": 15,
+      "appliedMs": 3
+    }
+  ],
+  "fullReloads": 0
+}
