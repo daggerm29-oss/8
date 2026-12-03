@@ -1,3 +1,4 @@
+import { MODERN_VERSION, Negotiation } from './negotiation.ts';
 import { readSse } from '@helix/protocol';
 import { MCP_PROTOCOL_VERSION, type McpCallResult, type McpToolInfo } from './client.ts';
 
@@ -16,7 +17,11 @@ export interface McpHttpOptions {
 
 interface RpcMessage { jsonrpc: '2.0'; id?: number | string; method?: string; params?: unknown; result?: unknown; error?: { code: number; message: string } }
 
+class LegacyDiscovery extends Error {}
+
 export class McpHttpClient {
+  readonly negotiation = new Negotiation();
+  private modern = true;
   private nextId = 1;
   private sessionId?: string;
   private negotiatedVersion?: string;
@@ -43,6 +48,18 @@ export class McpHttpClient {
   }
 
   async connect(): Promise<void> {
+    try {
+      const discovery = await this.request<{ supportedVersions: string[]; capabilities?: Record<string, unknown>; serverInfo?: typeof this.serverInfo }>('server/discover');
+      if (!discovery.supportedVersions?.includes(MODERN_VERSION)) throw new Error('No mutually supported modern MCP version');
+      this.capabilities = discovery.capabilities ?? {};
+      this.negotiation.accept(this.capabilities);
+      this.serverInfo = discovery.serverInfo;
+      this.connected = true;
+      return;
+    } catch (error) {
+      if (!(error instanceof LegacyDiscovery)) throw error;
+      this.modern = false;
+    }
     const init = await this.request<{ protocolVersion: string; capabilities?: Record<string, unknown>; serverInfo?: { name?: string; version?: string } }>('initialize', {
       protocolVersion: MCP_PROTOCOL_VERSION,
       capabilities: {},
@@ -57,12 +74,27 @@ export class McpHttpClient {
 
   private async post(msg: RpcMessage, signal: AbortSignal): Promise<Response> {
     if (this.closed) throw new Error('MCP client is closed');
-    const res = await this.fetchFn(this.o.url, { method: 'POST', headers: this.headers(), body: JSON.stringify(msg), signal });
+    const headers = new Headers(this.headers());
+    if (this.modern && msg.method) {
+      headers.delete('mcp-session-id');
+      headers.set('mcp-protocol-version', MODERN_VERSION);
+      headers.set('mcp-method', msg.method);
+      const p = msg.params as { name?: string; uri?: string } | undefined;
+      const name = msg.method === 'resources/read' ? p?.uri : ['tools/call', 'prompts/get'].includes(msg.method) ? p?.name : undefined;
+      if (name !== undefined) headers.set('mcp-name', /[^\x20-\x7e]/.test(name) || name !== name.trim() || name.startsWith('=?base64?') ? `=?base64?${Buffer.from(name).toString('base64')}?=` : name);
+      msg.params = this.negotiation.params(msg.params);
+    }
+    const res = await this.fetchFn(this.o.url, { method: 'POST', headers, body: JSON.stringify(msg), signal });
     const sid = res.headers.get('mcp-session-id');
     if (sid && msg.method === 'initialize') this.sessionId = sid;
     if (res.status === 404 && this.sessionId) throw new Error('MCP session expired (HTTP 404)');
     if (!res.ok && res.status !== 202) {
       const text = await res.text().catch(() => '');
+      if (msg.method === 'server/discover' && res.status === 400) {
+        let code: unknown;
+        try { code = JSON.parse(text)?.error?.code; } catch { /* legacy servers can send plain text */ }
+        if (code === undefined || [-32600, -32601, -32000].includes(Number(code))) throw new LegacyDiscovery();
+      }
       throw new Error(`MCP HTTP ${res.status}: ${text.slice(0, 300)}`);
     }
     return res;
@@ -90,11 +122,11 @@ export class McpHttpClient {
       return unwrap<T>(reply);
     } catch (e) {
       if (timeout.aborted) {
-        this.post({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id, reason: 'timeout' } }, AbortSignal.timeout(2000)).catch(() => {});
+        if (!this.modern) this.post({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id, reason: 'timeout' } }, AbortSignal.timeout(2000)).catch(() => {});
         throw new Error(`MCP request '${method}' timed out after ${timeoutMs}ms`);
       }
       if (signal?.aborted) {
-        this.post({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id, reason: 'aborted' } }, AbortSignal.timeout(2000)).catch(() => {});
+        if (!this.modern) this.post({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id, reason: 'aborted' } }, AbortSignal.timeout(2000)).catch(() => {});
         throw new Error('aborted');
       }
       throw e;
@@ -106,7 +138,7 @@ export class McpHttpClient {
     let found: RpcMessage | undefined;
     for (const m of Array.isArray(body) ? body : [body]) {
       if (m.method !== undefined) {
-        if (m.id !== undefined) await this.post({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: `client does not support ${m.method}` } }, AbortSignal.timeout(5000)).catch(() => {});
+        if (!this.modern && m.id !== undefined) await this.post({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: `client does not support ${m.method}` } }, AbortSignal.timeout(5000)).catch(() => {});
         continue;
       }
       if (m.id === id) found = m;
