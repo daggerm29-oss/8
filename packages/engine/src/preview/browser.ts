@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { WebSocket } from 'ws';
 import { prefixedId } from '../util/ids.ts';
 import { DEFAULT_RO_PATHS, LocalSandbox, SandboxUnavailableError, sandboxProcAvailable } from '../sandbox/sandbox.ts';
+import { PageSession, type ActionResult, type BrowserAction } from './session.ts';
 
 /** In-sandbox ports of the contained browser: DevTools (exposed to the Engine) and the dev-server proxy (inbound). */
 const CDP_PORT = 9222;
@@ -105,13 +106,17 @@ const LANDMARKS = new Set(['banner', 'navigation', 'main', 'contentinfo', 'compl
 const STATES = ['checked', 'disabled', 'expanded', 'selected', 'pressed', 'focused', 'required', 'invalid'];
 const clip = (s: string, n = 80) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-interface RawAx { nodeId: string; ignored?: boolean; role?: { value?: string }; name?: { value?: string }; value?: { value?: unknown }; properties?: Array<{ name: string; value: { value?: unknown } }>; childIds?: string[]; parentId?: string }
+export interface RawAx { nodeId: string; ignored?: boolean; role?: { value?: string }; name?: { value?: string }; value?: { value?: unknown }; properties?: Array<{ name: string; value: { value?: unknown } }>; childIds?: string[]; parentId?: string; backendDOMNodeId?: number }
 
-/** Deterministic pruning (§18.4 steps 2–5, minus boxes): keep interactive roles, landmarks, headings, alerts, named images; lift everything else. */
-export function pruneAxTree(raw: RawAx[]): { tree: A11yNode[]; focused?: string } {
+/**
+ * Deterministic pruning (§18.4 steps 2–5, minus boxes): keep interactive roles, landmarks, headings, alerts, named images; lift everything else.
+ * `nodes` maps every emitted ref to its DOM node so automation tools (§18.5) can act on it.
+ */
+export function pruneAxTree(raw: RawAx[]): { tree: A11yNode[]; focused?: string; nodes: Map<string, number> } {
   const byId = new Map(raw.map((n) => [n.nodeId, n]));
   const root = raw.find((n) => !n.parentId || !byId.has(n.parentId));
   const used = new Map<string, number>();
+  const nodes = new Map<string, number>();
   let focused: string | undefined;
   const visit = (n: RawAx, landmarks: string[]): A11yNode[] => {
     const role = String(n.role?.value ?? '');
@@ -124,6 +129,7 @@ export function pruneAxTree(raw: RawAx[]): { tree: A11yNode[]; focused?: string 
     const seen = (used.get(base) ?? 0) + 1;
     used.set(base, seen);
     const node: A11yNode = { ref: `@e${base}${seen > 1 ? `-${seen}` : ''}`, role };
+    if (n.backendDOMNodeId !== undefined) nodes.set(node.ref, n.backendDOMNodeId);
     if (name) node.name = clip(name);
     const value = n.value?.value;
     if (value !== undefined && value !== '') node.value = clip(String(value));
@@ -133,10 +139,10 @@ export function pruneAxTree(raw: RawAx[]): { tree: A11yNode[]; focused?: string 
     if (kids.length) node.children = kids;
     return [node];
   };
-  return { tree: root ? visit(root, []) : [], focused };
+  return { tree: root ? visit(root, []) : [], focused, nodes };
 }
 
-function flatten(tree: A11yNode[], out = new Map<string, A11yNode>()): Map<string, A11yNode> {
+export function flatten(tree: A11yNode[], out = new Map<string, A11yNode>()): Map<string, A11yNode> {
   for (const n of tree) { out.set(n.ref, n); if (n.children) flatten(n.children, out); }
   return out;
 }
@@ -229,7 +235,7 @@ export interface PageCapture {
 }
 
 /** Minimal CDP session over one page WebSocket. */
-class Cdp {
+export class Cdp {
   private nextId = 1;
   private readonly pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   private readonly listeners = new Map<string, Array<(params: Record<string, unknown>) => void>>();
@@ -293,8 +299,7 @@ export class PreviewBrowser {
   private readonly outDir: string;
   private readonly allowTarget: (host: string, port: number) => boolean;
   private readonly createSandbox: (dir: string, roPaths: string[]) => LocalSandbox;
-  private readonly lastSnapshot = new Map<string, EnvironmentSnapshot>();
-  private seq = 0;
+  private session?: PageSession;
 
   /**
    * `allowTarget` decides which host-loopback ports pages may load (the Engine passes its running dev servers;
@@ -346,6 +351,7 @@ export class PreviewBrowser {
       const cdp = new Cdp(ws);
       await Promise.all([cdp.send('Page.enable'), cdp.send('Runtime.enable'), cdp.send('Log.enable'), cdp.send('Network.enable'), cdp.send('Accessibility.enable')]);
       await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      this.session = new PageSession(cdp, { outDir: this.outDir });
       return cdp;
     })();
     this.cdp.catch(() => { this.cdp = undefined; this.kill(); });
@@ -413,9 +419,7 @@ export class PreviewBrowser {
         return { cdp, capture: { ...info.result.value, console: deduped, network, pending: [...requests.values()].filter((r) => !r.done).length, status }, extra };
       } finally { offs.forEach((o) => o()); }
     };
-    const next = this.queue.then(run, run);
-    this.queue = next.catch(() => {});
-    return next;
+    return this.enqueue(run);
   }
 
   /** Screenshot the page at `url` into `outDir`; returns the PNG path plus page facts. */
@@ -433,26 +437,23 @@ export class PreviewBrowser {
    * Environment Snapshot (F-PRV-4): load `url`, prune the accessibility tree into stable refs, and attach
    * telemetry (F-PRV-3) from this load. A previous snapshot of the same URL yields a ref-level diff.
    */
-  async snapshot(url: string, opts: { timeoutMs?: number } = {}): Promise<EnvironmentSnapshot> {
-    const { capture, extra } = await this.load(url, opts.timeoutMs ?? 15_000, async (cdp) => {
-      const ax = await cdp.send<{ nodes: RawAx[] }>('Accessibility.getFullAXTree');
-      const page = await cdp.send<{ result: { value: { w: number; h: number; y: number; maxY: number; text: string } } }>('Runtime.evaluate', {
-        expression: '({ w: innerWidth, h: innerHeight, y: Math.round(scrollY), maxY: Math.max(0, document.documentElement.scrollHeight - innerHeight), text: document.body ? document.body.innerText : "" })', returnByValue: true,
-      });
-      return { ax: ax.nodes, page: page.result.value };
+  async snapshot(url?: string, opts: { timeoutMs?: number } = {}): Promise<EnvironmentSnapshot> {
+    return this.enqueue(async () => {
+      await this.connect();
+      if (url) await this.session!.navigate(url, opts.timeoutMs ?? 15_000);
+      return this.session!.snapshot();
     });
-    const { tree, focused } = pruneAxTree(extra.ax);
-    const snap: EnvironmentSnapshot = {
-      v: 1, seq: ++this.seq, at: new Date().toISOString(),
-      page: { url: capture.url, title: capture.title, viewport: { w: extra.page.w, h: extra.page.h }, scroll: { y: extra.page.y, maxY: extra.page.maxY } },
-      ui: { tree, textDigest: createHash('sha1').update(extra.page.text).digest('hex').slice(0, 12), ...(focused ? { focused } : {}) },
-      console: { newErrors: capture.console.filter((e) => e.level === 'error'), newWarnings: capture.console.filter((e) => e.level === 'warning' || e.level === 'warn').reduce((n, e) => n + e.count, 0) },
-      network: { failed: capture.network.filter((n) => n.failed || (n.status ?? 0) >= 400), slow: capture.network.filter((n) => !n.failed && (n.ms ?? 0) > SLOW_MS), pending: capture.pending },
-    };
-    const prev = this.lastSnapshot.get(url);
-    if (prev) snap.diff = diffSnapshots(prev, snap);
-    this.lastSnapshot.set(url, snap);
-    return snap;
+  }
+
+  /** Run an automation tool on the current page (F-PRV-5, §18.5); `navigate` URLs must already be vetted by the caller. */
+  async act(action: BrowserAction): Promise<ActionResult> {
+    return this.enqueue(async () => { await this.connect(); return this.session!.act(action); });
+  }
+
+  private enqueue<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(fn, fn);
+    this.queue = next.catch(() => {});
+    return next;
   }
 
   /** Load `url` and describe the element at viewport point (x, y) (§18.6 element card); null when nothing is there. */
@@ -481,6 +482,7 @@ export class PreviewBrowser {
   async close(): Promise<void> {
     const cdp = this.cdp;
     this.cdp = undefined;
+    this.session = undefined;
     if (cdp) { try { (await cdp).ws.close(); } catch { /* not connected */ } }
     this.kill();
   }

@@ -12,7 +12,7 @@ export type Verdict = 'allow' | 'ask' | 'deny';
 /** User-facing approval classes (§10.5); preapprovals and batch approvals may name them. */
 export type ApprovalClass =
   | 'read' | 'fs.write' | 'fs.delete' | 'shell.exec' | 'net.domain' | 'mcp.tool'
-  | 'git.commit' | 'git.push' | 'deploy' | 'deploy.production' | 'dependency.install';
+  | 'git.commit' | 'git.push' | 'deploy' | 'deploy.production' | 'dependency.install' | 'browser.eval';
 
 export interface PolicyDecision {
   verdict: Verdict;
@@ -29,6 +29,7 @@ export function approvalClass(tool: string, args: unknown): ApprovalClass {
   if (tool === 'net.domain') return 'net.domain';
   if (tool.startsWith('mcp__') || DYNAMIC_CLASS.has(tool)) return 'mcp.tool';
   if (tool === 'delete_file') return 'fs.delete';
+  if (tool === 'preview_eval') return 'browser.eval';
   if (TOOL_CLASS[tool] === 'write') return 'fs.write';
   if (TOOL_CLASS[tool] === 'read') return 'read';
   if (tool !== 'run_shell') return 'shell.exec';
@@ -60,7 +61,8 @@ const NETWORK: Array<[RegExp, string]> = [
 
 const TOOL_CLASS: Record<string, ActionClass> = {
   read_file: 'read', list_dir: 'read', tool_search: 'read', search: 'read', find_symbol: 'read', code_search: 'read', domain_map: 'read', submit_plan: 'read', use_skill: 'read',
-  preview_screenshot: 'read', preview_console: 'read', preview_snapshot: 'read', explore: 'read',
+  preview_screenshot: 'read', preview_console: 'read', preview_snapshot: 'read', preview_action: 'read', explore: 'read',
+  preview_eval: 'exec',
   write_file: 'write', edit_file: 'write', create_file: 'write', delete_file: 'write', rename_file: 'write',
   run_shell: 'exec', start_dev_server: 'exec', propose_test: 'exec',
 };
@@ -124,7 +126,7 @@ export type PolicyRules = Partial<Record<ApprovalClass, Verdict>>;
  */
 export interface PolicyLayers { user?: PolicyRules; workspace?: PolicyRules; repo?: PolicyRules }
 
-const APPROVAL_CLASSES = new Set<string>(['read', 'fs.write', 'fs.delete', 'shell.exec', 'net.domain', 'mcp.tool', 'git.commit', 'git.push', 'deploy', 'deploy.production', 'dependency.install']);
+const APPROVAL_CLASSES = new Set<string>(['read', 'fs.write', 'fs.delete', 'shell.exec', 'net.domain', 'mcp.tool', 'git.commit', 'git.push', 'deploy', 'deploy.production', 'dependency.install', 'browser.eval']);
 const VERDICTS = new Set<string>(['allow', 'ask', 'deny']);
 const STRICTNESS: Record<Verdict, number> = { allow: 0, ask: 1, deny: 2 };
 
@@ -168,6 +170,7 @@ export function evaluate(input: { tool: string; args: unknown; profile: PolicyPr
   }
   let { reason } = classify(input.tool, input.args);
   let verdict = MATRIX[input.profile][actionClass];
+  if (cls === 'browser.eval' && verdict === 'allow') { verdict = 'ask'; reason = `${reason}; arbitrary JavaScript in the preview page ('browser.eval' defaults to ask, §18.5)`; }
   const rule = ruleFor(input.rules, cls);
   if (rule?.verdict === 'deny') return { verdict: 'deny', actionClass, approvalClass: cls, reason: `${reason}; ${rule.level} policy denies '${cls}'` };
   let ruleAsk = false;

@@ -6,6 +6,7 @@ import { FileOpError } from '../sandbox/files.ts';
 import type { Changeset } from '../workspace/changeset.ts';
 import { codeSearch, domainMap, findSymbol, graphQueryTool, impactTool, structuralSearchTool } from './index-tools.ts';
 import { formatSnapshot } from '../preview/browser.ts';
+import type { ActionResult, BrowserAction } from '../preview/session.ts';
 import { smokeCheck } from '../verify/testgen.ts';
 import { loadSkills, skillBody } from '../agent/skills.ts';
 
@@ -237,18 +238,77 @@ const previewSnapshot: Tool = {
   spec: {
     name: 'preview_snapshot',
     description: 'Environment Snapshot of a dev-server page: pruned accessibility tree with stable refs (@e…), console errors (deduplicated), and failed/slow network requests. Repeat calls on the same page return only what changed (added/removed/changed refs); pass full: true for the whole tree. Cheaper than a screenshot for checking UI state.',
-    inputSchema: { type: 'object', properties: { ...previewPathSchema.properties, full: { type: 'boolean', description: 'Return the full tree instead of a diff' } } },
+    inputSchema: { type: 'object', properties: { ...previewPathSchema.properties, full: { type: 'boolean', description: 'Return the full tree instead of a diff' }, current: { type: 'boolean', description: 'Snapshot the page as it is now (after preview_action) instead of loading path' } } },
   },
   async run(args, { previewBrowser }) {
     if (!previewBrowser) return { content: 'browser tools are not available in this context', isError: true, summary: 'preview_snapshot unavailable' };
     try {
-      const s = await previewBrowser.snapshot((args as { path?: string }).path);
+      const s = await previewBrowser.snapshot((args as { path?: string }).path, { current: Boolean(args.current) });
       return { content: formatSnapshot(s, { full: Boolean(args.full) }), summary: `snapshot #${s.seq} ${s.page.url} · ${s.console.newErrors.length} error(s) · ${s.network.failed.length} failed request(s)${s.diff ? ` · diff +${s.diff.added.length}/-${s.diff.removed.length}/~${s.diff.changed.length}` : ''}` };
     } catch (e) {
       return { content: `snapshot failed: ${(e as Error).message}`, isError: true, summary: 'preview_snapshot failed' };
     }
   },
 };
+function formatAction(r: ActionResult): string {
+  if (r.status === 'error') return `${r.action} error ${r.code}: ${r.message}${r.freshSnapshot ? `\nfresh snapshot:\n${formatSnapshot(r.freshSnapshot, { full: true })}` : ''}`;
+  const out = [`${r.action} ok`];
+  if (r.assertion) out.push(`assertion: ${JSON.stringify(r.assertion)}`);
+  if (r.screenshot) out.push(`screenshot saved: ${r.screenshot.path} (${r.screenshot.w}x${r.screenshot.h}, ${r.screenshot.bytes} bytes)`);
+  if (r.value !== undefined) out.push(`value: ${JSON.stringify(r.value)?.slice(0, 4000)}`);
+  if (r.recording) out.push(`recorded ${r.recording.steps.length} step(s):\n${JSON.stringify(r.recording.steps)}\nplaywright test:\n${r.recording.spec}`);
+  if (r.replayed !== undefined) out.push(`replayed ${r.replayed} step(s)`);
+  if (r.snapshot) out.push(formatSnapshot(r.snapshot));
+  return out.join('\n');
+}
+
+/** Automation tools (F-PRV-5, §18.5): act on refs from the latest snapshot; stale refs fail with STALE_REF and a fresh snapshot. */
+const previewAction: Tool = {
+  spec: {
+    name: 'preview_action',
+    description: 'Interact with the current dev-server page by snapshot ref (@e…): navigate {url: path}, click/hover {ref}, fill {ref, value}, select {ref, value}, press {key, ref?}, scroll {ref?|dy}, wait_for {condition: {ref,state:"visible|hidden|enabled"} | {text} | {networkIdleMs} | {url: regex} | {hmr: true}, timeoutMs?}, assert {kind: visible|text|count|status|no_console_errors|a11y, target?, expected?}, screenshot {region?: {ref}|{x,y,w,h}}, record_start, record_stop (returns steps and a Playwright test), replay {steps}. Interactions return the snapshot diff after the action. A ref that is gone returns STALE_REF with a fresh snapshot.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['navigate', 'click', 'hover', 'fill', 'select', 'press', 'scroll', 'wait_for', 'assert', 'screenshot', 'record_start', 'record_stop', 'replay'] },
+        url: { type: 'string' }, ref: { type: 'string' }, value: { type: 'string' }, key: { type: 'string' }, dy: { type: 'number' },
+        condition: { type: 'object' }, timeoutMs: { type: 'number' }, kind: { type: 'string' }, target: { type: 'string' }, expected: {},
+        region: { type: 'object' }, steps: { type: 'array', items: { type: 'object' } },
+      },
+      required: ['action'],
+    },
+  },
+  async run(args, { previewBrowser }) {
+    if (!previewBrowser) return { content: 'browser tools are not available in this context', isError: true, summary: 'preview_action unavailable' };
+    const action = String((args as { action?: unknown }).action ?? '');
+    if (action === 'eval') return { content: 'use preview_eval for JavaScript evaluation (policy-gated)', isError: true, summary: 'preview_action eval refused' };
+    try {
+      const r = await previewBrowser.act(args as unknown as BrowserAction);
+      return { content: formatAction(r), isError: r.status === 'error', summary: `preview_action ${action} → ${r.status === 'ok' ? 'ok' : r.code}${r.status === 'ok' && r.assertion ? ` (${r.assertion.pass ? 'pass' : 'fail'})` : ''}` };
+    } catch (e) {
+      return { content: `preview_action ${action} failed: ${(e as Error).message}`, isError: true, summary: `preview_action ${action} failed` };
+    }
+  },
+};
+
+/** `eval` is policy-gated (`browser.eval`, default ask; §18.5). */
+const previewEval: Tool = {
+  spec: {
+    name: 'preview_eval',
+    description: 'Evaluate a JavaScript expression in the current dev-server page and return its JSON value. Needs approval (browser.eval); prefer preview_action and preview_snapshot.',
+    inputSchema: { type: 'object', properties: { expression: { type: 'string' } }, required: ['expression'], additionalProperties: false },
+  },
+  async run(args, { previewBrowser }) {
+    if (!previewBrowser) return { content: 'browser tools are not available in this context', isError: true, summary: 'preview_eval unavailable' };
+    try {
+      const r = await previewBrowser.act({ action: 'eval', expression: String((args as { expression?: unknown }).expression ?? '') });
+      return { content: formatAction(r), isError: r.status === 'error', summary: `preview_eval → ${r.status === 'ok' ? 'ok' : r.code}` };
+    } catch (e) {
+      return { content: `preview_eval failed: ${(e as Error).message}`, isError: true, summary: 'preview_eval failed' };
+    }
+  },
+};
+
 const previewConsole: Tool = {
   spec: {
     name: 'preview_console',
@@ -384,6 +444,6 @@ export const submitPlan: Tool = {
 
 export function builtinTools(): ToolRegistry {
   const reg = new ToolRegistry();
-  for (const t of [readFile, listDir, search, findSymbol, codeSearch, impactTool, domainMap, structuralSearchTool, graphQueryTool, writeFile, editFile, createFile, deleteFile, renameFile, runShell, startDevServerTool, previewScreenshot, previewConsole, previewSnapshot, exploreTool, proposeTest, useSkill, submitPlan]) reg.register(t);
+  for (const t of [readFile, listDir, search, findSymbol, codeSearch, impactTool, domainMap, structuralSearchTool, graphQueryTool, writeFile, editFile, createFile, deleteFile, renameFile, runShell, startDevServerTool, previewScreenshot, previewConsole, previewSnapshot, previewAction, previewEval, exploreTool, proposeTest, useSkill, submitPlan]) reg.register(t);
   return reg;
 }

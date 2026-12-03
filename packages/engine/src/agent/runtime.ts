@@ -33,6 +33,7 @@ import { LocalSandbox, SandboxUnavailableError, sandboxStatus } from '../sandbox
 import type { EgressProxy } from '../sandbox/egress.ts';
 import type { DevServers } from '../preview/devserver.ts';
 import type { PreviewBrowser } from '../preview/browser.ts';
+import type { BrowserAction } from '../preview/session.ts';
 import { approvalClass, evaluate, loadPolicyLayers, type PolicyLayers, type ApprovalClass, type PolicyProfile } from '../policy/policy.ts';
 import { prefixedId } from '../util/ids.ts';
 import { globalRedactor } from '../util/redact.ts';
@@ -1424,8 +1425,14 @@ export class TaskRuntime {
       if (target.origin !== new URL(info.url).origin) throw new Error(`path must stay on the dev server (${info.url})`);
       return target.href;
     };
-    return { screenshot: (path) => browser.screenshot(urlFor(path)), console: (path) => browser.console(urlFor(path)), snapshot: (path) => this.o.tracer.withSpan('snapshot.build', { path: path ?? '/' }, async (span) => {
-        const snap = await browser.snapshot(urlFor(path));
+    const act = (a: BrowserAction): BrowserAction => {
+      if (a.action === 'navigate') return { ...a, url: urlFor(a.url) };
+      if (a.action === 'replay') return { ...a, steps: a.steps.map((s) => (s.action === 'navigate' ? { ...s, url: urlFor(s.url) } : s)) };
+      return a;
+    };
+    return { act: async (a) => browser.act(act(a)), screenshot: (path) => browser.screenshot(urlFor(path)), console: (path) => browser.console(urlFor(path)), snapshot: (path, opts) => this.o.tracer.withSpan('snapshot.build', { path: opts?.current ? '(current)' : path ?? '/' }, async (span) => {
+        if (opts?.current) urlFor('/');
+        const snap = await browser.snapshot(opts?.current ? undefined : urlFor(path));
         span.setAttributes({ 'snapshot.seq': snap.seq, url: snap.page.url, new_console_errors: snap.console.newErrors.length, failed_requests: snap.network.failed.length, outcome: 'ok' });
         return snap;
       }) };
