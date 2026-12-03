@@ -15,7 +15,7 @@
 
 > These are **checklist completion** numbers (ticked items with recorded evidence ÷ all items). They are not a measure of product quality or release readiness; human launch gates in `docs/roadmap.md` are not counted.
 
-**Overall checklist completion: 52%** (105/202 roadmap items)  
+**Overall checklist completion: 52%** (106/202 roadmap items)  
 **Current milestone:** M1 MVP, grounded single agent  
 **Next task:** R1.8b Hard disk quota on `local-container` (F-SBX-5) [§16.4]
 
@@ -24,7 +24,7 @@
 | Milestone | Progress | Items | Status |
 | --- | --- | --- | --- |
 | M0 Foundations | ██████████ 96% | 22/23 | Unfinished (execution postponed) |
-| M1 MVP, grounded single agent | ███████░░░ 72% | 61/85 | In progress |
+| M1 MVP, grounded single agent | ███████░░░ 73% | 62/85 | In progress |
 | M2 Precision and efficiency | █████░░░░░ 45% | 22/49 | Partly built early |
 | M3 Parallel and background | ░░░░░░░░░░ 0% | 0/20 | Not started |
 | M4 Team and ecosystem | ░░░░░░░░░░ 0% | 0/16 | Not started |
@@ -34,7 +34,8 @@
 
 ## Current task notes (overwrite when the task changes)
 
-- RESUME HERE: R1.35 Gemini completion — next: grep architecture §7.3, then `packages/providers/gemini` tests: image parts → inlineData, key validation at `vault.setKey`, deprecated models hidden in `models.list`, `cachedContents` for stable prefix + cached tokens in ledger.
+- RESUME HERE: R1.36 Dependency gate v0 coverage — read CURRENT_TASK.md Task 2. CI #388 browser failures (F-PRV-5): same code/image passed at 84db63b, so intermittent; 36e6f20 now puts Chrome exit status + stderr tail in the error — read the next failing CI log before changing containment.
+- R1.35 done at c7658c2 (gemini 4/4: image/file IR parts → inlineData, `validateKey` on `vault.setKey`, `GEMINI_RETIRED` hiding + hint, `cachedContents` only when the IR marks a cache breakpoint — runtime breakpoints are R2.11).
 - R1.34 done at 2f6d3ec (deterministic-first 2/2; `Tool.llm` on every built-in, catalog in `tools/deterministic.ts`).
 - R1.33 done at 66af51e (budgets 5/5: session = Engine id on ledger rows, org = `policy.json budgets.org`, monthly; hard limit → task `paused` + `budget.paused` ask).
 - R1.32 done at 48027d5 (mcp-trust 2/2; MCP/egress/sandbox regressions 51/51). CI Next fixture fix at 244a7d3 (pinned TS devDeps; Next no longer auto-installs).
