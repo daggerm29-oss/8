@@ -1,3 +1,4 @@
+import { headerBindings, headerValue, mirrorParameters } from './headers.ts';
 import { MODERN_VERSION, Negotiation } from './negotiation.ts';
 import { readSse } from '@helix/protocol';
 import { MCP_PROTOCOL_VERSION, type McpCallResult, type McpToolInfo } from './client.ts';
@@ -22,6 +23,7 @@ class LegacyDiscovery extends Error {}
 export class McpHttpClient {
   readonly negotiation = new Negotiation();
   private modern = true;
+  private bindings = new Map<string, NonNullable<ReturnType<typeof headerBindings>>>();
   private nextId = 1;
   private sessionId?: string;
   private negotiatedVersion?: string;
@@ -81,7 +83,8 @@ export class McpHttpClient {
       headers.set('mcp-method', msg.method);
       const p = msg.params as { name?: string; uri?: string } | undefined;
       const name = msg.method === 'resources/read' ? p?.uri : ['tools/call', 'prompts/get'].includes(msg.method) ? p?.name : undefined;
-      if (name !== undefined) headers.set('mcp-name', /[^\x20-\x7e]/.test(name) || name !== name.trim() || name.startsWith('=?base64?') ? `=?base64?${Buffer.from(name).toString('base64')}?=` : name);
+      if (name !== undefined) headers.set('mcp-name', headerValue(name));
+      if (msg.method === 'tools/call' && name) mirrorParameters(headers, this.bindings.get(name) ?? [], (p as {arguments?: unknown}).arguments);
       msg.params = this.negotiation.params(msg.params);
     }
     const res = await this.fetchFn(this.o.url, { method: 'POST', headers, body: JSON.stringify(msg), signal });
@@ -148,13 +151,19 @@ export class McpHttpClient {
 
   async listTools(): Promise<McpToolInfo[]> {
     const tools: McpToolInfo[] = [];
+    const bindings = new Map<string, NonNullable<ReturnType<typeof headerBindings>>>();
     let cursor: string | undefined;
     for (let page = 0; page < 50; page++) {
       const r = await this.request<{ tools: McpToolInfo[]; nextCursor?: string }>('tools/list', cursor ? { cursor } : {});
-      tools.push(...(r.tools ?? []));
+      for (const t of r.tools ?? []) {
+        const routes = this.modern ? headerBindings(t.inputSchema) : [];
+        if (routes === null) continue;
+        bindings.set(t.name, routes); tools.push(t);
+      }
       if (!r.nextCursor) break;
       cursor = r.nextCursor;
     }
+    this.bindings = bindings;
     return tools;
   }
 
