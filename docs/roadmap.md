@@ -156,7 +156,7 @@
   - Requirement status: Partial (F-PRV-2): one tab only → R1.22
 - [x] **T4 Browser tools, minimal (F-PRV-5)** [§18.5] — Agent tools `preview_screenshot`, `preview_console` (headless Chromium via CDP, else Playwright). No recording. Accept: agent takes a screenshot and reads console errors of the fixture page.
   - Evidence: `node --test test/browser.test.ts` → 1/1 pass (fake-model agent: preview_screenshot before server → error; start_dev_server; preview_screenshot → PNG saved, title "Fixture App", text "Hello fixture", `[error] fixture console error`; preview_console → log, console.error and uncaught exception; off-origin URL rejected); `npx tsc -p tsconfig.helix.json` → 0 errors; commit 69cce75
-  - Requirement status: Partial (F-PRV-5, FR-23): no interaction tools → R1.23
+  - Requirement status: Done (F-PRV-5, FR-23) → R1.23
 - [x] **T5 Git panel, minimal (F-GIT-1, F-GIT-5)** [§20.1, §20.6] — Workbench "Git" tab: status, diff, stage all, commit. Agent tools cannot force-push or push to main. Accept: commit from panel appears in `git log`; agent `git push --force` is denied.
   - Evidence: agent-browser on workbench `:4100`, Git tab in `/tmp/t5-repo` → status ` M index.html`/`?? NOTES.md` → Stage all → Commit "Change heading to Hello Helix" → `git log --oneline -1` = `4dcf197 Change heading to Hello Helix`; `node --test test/git.test.ts` → 3/3 pass (RPC status/diff/stage/commit in git log, pre-commit hook not run; fake-model agent `git push --force` and `git push origin main` → "denied by policy" even with preapprove all); tsc 0 errors; commit b28d628; artifact evals/results/t5-git-panel.png
   - Requirement status: Partial (F-GIT-1, F-GIT-5): no hunks, branches, stash, secret scan → R1.28, R1.30
@@ -261,9 +261,9 @@ Preview and browser
 - [x] **R1.22b HMR visibility latency and per-port origins** (F-PRV-2) [§17.3, §17.5] — preview tabs load each forwarded port on its own `p<port>-<wsid>.localhost` origin; the Browser Controller observes framework HMR events (CDP `Network.webSocketFrameReceived` / console markers) and measures rebuild→visible latency.
   - Accept [A-local]: `cd packages/desktop && npx playwright test e2e/preview-hmr.spec.ts` → on a Vite fixture, an edit is visible in the preview tab ≤ 1 s after the dev server reports the rebuild (p95 over 10 edits, no full reload); two ports get distinct origins with separate cookies
   - Evidence: `cd packages/desktop && npx playwright test e2e/preview-hmr.spec.ts` → 1 passed; p95 rebuild→visible 23 ms over 10 Vite edits (max ≤ p95), 0 full reloads, `p5173-ws-*.localhost` and `p3000-ws-*.localhost` origins with separate cookies in one browser context; commit 4fdccb8; artifact evals/results/r1-22b-preview-hmr-2026-12-03T07-25-19-026Z.json
-- [ ] **R1.23 Browser automation tools** (F-PRV-5, FR-23) [§18.5] — navigate, click, fill, select, press, scroll, hover, wait_for, assert, screenshot(region), eval, record/replay, addressed by snapshot refs; stale refs return an error.
+- [x] **R1.23 Browser automation tools** (F-PRV-5, FR-23) [§18.5] — navigate, click, fill, select, press, scroll, hover, wait_for, assert, screenshot(region), eval, record/replay, addressed by snapshot refs; stale refs return an error.
   - Accept [A-local]: `node --test test/browser-automation.test.ts` → on a fixture app every tool (navigate, click, fill, select, press, scroll, hover, wait_for, assert, screenshot region, eval, record, replay) succeeds by ref; a ref from an old snapshot returns `stale_ref`; a recorded flow replays to the same final state
-  - Blocked: needs a host where Chrome can get a private /proc (v0 VM skips the test); A-local parts pass on CI (ci-linux run 47062261499 at 38c8c34 → `ok 12` browser-automation, not skipped). Tick after recording that run (or a local Chrome run) as Evidence.
+  - Evidence: `node --test test/browser-automation.test.ts` on CI ci-linux run 47062261499 → ok 12/13/14 (real Chrome, not skipped: every tool by ref, STALE_REF with fresh snapshot, record/replay same state; eval policy-gated; Playwright export); commit 38c8c34
 - [x] **R1.24 Telemetry completion** (F-PRV-3, FR-22) [§18.2, §18.3] — source-mapped stacks, perf marks, Web Vitals, dev-overlay and build-error detection, Problems panel updated within 500 ms.
   - Accept [A-local]: `node --test test/telemetry.test.ts` → uncaught error stack maps to original `src/` file:line via source maps; Web Vitals and perf marks recorded; Vite and Next dev-overlay build errors detected as structured events; Problems panel shows a new error ≤ 500 ms after it occurs
   - Evidence: `cd packages/engine && node --test test/telemetry.test.ts` → pass 2/2 on real Vite 7.1 and Next 16 dev servers + headless Chrome (vite: exception→Problems 6 ms at src/app.ts:2, overlay build error src/app.ts:10; next: 154 ms at app/crash.tsx:4, overlay build error app/crash.tsx:7; vitals ttfb/lcp/cls + marks recorded; errors clear after fix); commit d3fed0f
@@ -633,7 +633,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | FR-20 | M1 | Partial | RED | R1.21 | Detection 25/25 fixtures, TCP health, persisted/reused `.helix/env.yaml`, HMR websocket passthrough (devserver-frameworks.test.ts 3/3, commit 40e013c); missing: live ≥ 23/25 healthy run on real toolchains and in-browser HMR-without-reload check (R1.21 Blocked) |
 | FR-21 | M1 | Done | MISS | R1.22 | Evidence: `npx playwright test e2e/preview-tabs.spec.ts` → 1/1 (multi-tab, isolated sessions, viewport presets, device + media emulation); commit b1fb3ef |
 | FR-22 | M1 | Done | RED | R1.24 | Evidence: `node --test test/telemetry.test.ts` → pass 2/2 (exceptions + Vite/Next overlay build errors as structured Problems); commit d3fed0f |
-| FR-23 | M1 | Not started | MISS | R1.23 | All interaction tools |
+| FR-23 | M1 | Done | RED | R1.23 | Evidence: `node --test test/browser-automation.test.ts` on CI ci-linux run 47062261499 → ok 12/13/14 (real Chrome, not skipped: every tool by ref, STALE_REF with fresh snapshot, record/replay same state; eval policy-gated; Playwright export); commit 38c8c34 |
 | FR-24 | M2 | Partial | RED | R2.5 | Compiler plugins, React owner stack, source maps |
 | FR-25 | M1 | Partial | RED | R1.31 | Spec revision: negotiates `2025-06-18`, not 2026-07-28 (`mcp/client.ts:8`); extension negotiation (Tasks, Skills over MCP, MCP Apps) |
 | FR-26 | M2 | Partial (audit FV, residual gap) | FV | M2 MCP tool search; R2.7 | Success-rate regression (≤ 2 pp) not measured |
@@ -686,7 +686,7 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | F-PRV-2 | M1 | Done | RED | R1.22; R1.22b | Evidence: `npx playwright test e2e/preview-tabs.spec.ts e2e/preview-hmr.spec.ts` → 2 passed (tabs/contexts/presets/emulation/URL bar; Vite HMR p95 23 ms ≤ 1 s, no reload, per-port origins); commit 4fdccb8 |
 | F-PRV-3 | M1 | Done | RED | R1.24 | Evidence: `node --test test/telemetry.test.ts` → pass 2/2 (source-mapped file:line in Problems in 6 ms / 154 ms ≤ 500 ms); commit d3fed0f |
 | F-PRV-4 | M1 | Partial | RED | R1.25 | Agent-level browser-task suite (≥ 50% fewer tokens with live agents, R1.41); fixture caps + observation-level cut pass (snapshot-budget.test 3/3, 91.2% fewer; 8459f23) |
-| F-PRV-5 | M1 | Partial | RED | R1.23 | All interaction tools; not scheduled |
+| F-PRV-5 | M1 | Done | RED | R1.23 | Evidence: `node --test test/browser-automation.test.ts` on CI ci-linux run 47062261499 → ok 12/13/14 (real Chrome, not skipped: every tool by ref, STALE_REF with fresh snapshot, record/replay same state; eval policy-gated; Playwright export); commit 38c8c34 |
 | F-TRM-1 | M1 | Partial | RED | R1.27 | History/exit-code indexing (parking lot) |
 | F-TRM-2 | M1 | Partial | RED | R1.26 | jest/vitest, cargo, mypy, webpack/vite/next, docker; accuracy AC |
 | F-GIT-1 | M1 | Partial | RED | R1.28 | Hunk staging, AI message, branches, stash |
@@ -766,5 +766,5 @@ External exit gates (plan §12 M4; not build tasks, never simulated):
 | PERF-12 | M1 | Not started | NI | R1.38; G1.4 | No benchmark; blocker: No fixture |
 | PERF-13 | M1 | Partial | NI | R1.3; R1.38; G1.4 | Local packaged Electron engine→panel event-stream latency p95 = 34 ms ≤ 50 ms across 128 samples (`cd packages/desktop && npx playwright test e2e/monitor.spec.ts` → 1/1; commit 6cfeda8; artifact `evals/results/r1-3-packaged-monitor-2026-11-11.json`); reference-hardware benchmark and ±10% CI regression gate remain R1.38/G1.4 |
 
-Totals: **154 IDs**: Done 36, Partial 73, Not started 45. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
+Totals: **154 IDs**: Done 38, Partial 72, Not started 44. The rejected items X19–X21 are not numbered requirements; task R1.46 keeps their enforcement tested.
 
