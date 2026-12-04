@@ -63,6 +63,11 @@ console.error(`[bench] fixture ${fixture.dir}: ${fixture.loc} LOC, ${fixture.fil
 
 const results = {};
 // Each metric group runs in its own process so memory and event-loop load never leak between groups.
+const idsByScript = {
+  'engine.ts': ['PERF-4', 'PERF-5', 'PERF-6', 'PERF-7', 'PERF-8', 'PERF-9', 'PERF-9-cold', 'PERF-11', 'PERF-11-restore'],
+  'stream.ts': ['PERF-13'], 'firstbyte.ts': ['PERF-3', 'PERF-12'],
+  'snapshot.ts': ['PERF-10'], 'desktop.ts': ['PERF-1', 'PERF-2'],
+};
 const groups = [
   ['engine.ts', fixture.dir, String(fixture.files)],
   ['stream.ts'],
@@ -86,9 +91,12 @@ for (const [script, ...args] of groups) {
   const last = (child.stdout ?? '').trim().split('\n').pop() ?? '';
   try {
     if (child.status !== 0 || child.error) throw Error('metric process failed');
-    Object.assign(results, JSON.parse(last));
+    const output = JSON.parse(last);
+    for (const id of idsByScript[script]) results[id] = output[id] ?? { error: script + ' omitted ' + id };
   } catch {
-    console.error(`[bench] ${script} failed (exit ${child.status}, signal ${child.signal})`);
+    const error = `${script} failed to return results (exit ${child.status}, signal ${child.signal}, ${child.error?.message ?? 'invalid output'})`;
+    console.error('[bench] ' + error);
+    for (const id of idsByScript[script]) results[id] = { error };
   }
 }
 
@@ -108,6 +116,8 @@ const report = {
   when: new Date().toISOString(),
   hardware,
   host,
+  runUrl: process.env.GITHUB_ACTIONS === 'true' ? `https://github.com/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}` : null,
+  baselineCommit: baseline?.commit ?? null,
   fixture: { loc: fixture.loc, files: fixture.files, version: fixture.version },
   commit,
   tolerance,
