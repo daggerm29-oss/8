@@ -1,0 +1,11 @@
+✔ approval classes: git push, deploy, MCP tool and network domain are approvable classes (FR-18) (3.583621ms)
+✔ prompt text cannot change any decision (0.841505ms)
+✔ approval queue: batch approve of 5 pending requests applies to those 5 only; deploy classes approvable; injected goals change nothing (2054.426486ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2427.749538

@@ -1,0 +1,5 @@
+{
+  "name": "@helix/bench",
+  "private": true,
+  "type": "module"
+}

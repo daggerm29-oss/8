@@ -1,3 +1,4 @@
+import { sandboxProcAvailable } from '../src/sandbox/sandbox.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -5,7 +6,30 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startFakeProvider, type FakeScript, type FakeTurn } from '@helix/provider-conformance';
 import { Engine } from '../src/engine.ts';
-import { findChrome } from '../src/preview/browser.ts';
+import { browserProxy, findChrome } from '../src/preview/browser.ts';
+import { createServer as createNetServer, connect as netConnect, type AddressInfo } from 'node:net';
+
+test('browser proxy: a refused CONNECT whose client already closed does not crash the Engine (EPIPE)', async () => {
+  const handle = browserProxy(() => false);
+  const server = createNetServer((s) => handle(s)).listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  const { port } = server.address() as AddressInfo;
+  const crashes: Error[] = [];
+  const onCrash = (e: Error) => { crashes.push(e); };
+  process.on('uncaughtException', onCrash);
+  try {
+    await Promise.all(Array.from({ length: 200 }, () => new Promise<void>((done) => {
+      const c = netConnect(port, '127.0.0.1', () => { c.write('CONNECT optimizationguide-pa.googleapis.com:443 HTTP/1.1\r\nHost: x\r\n\r\n'); c.resetAndDestroy(); });
+      c.on('error', () => {});
+      c.on('close', () => done());
+    })));
+    await new Promise((r) => setTimeout(r, 200));
+    assert.deepEqual(crashes.map((e) => e.message), []);
+  } finally {
+    process.off('uncaughtException', onCrash);
+    server.close();
+  }
+});
 
 const tmp = (p: string) => mkdtempSync(join(tmpdir(), p));
 const scripted = (turns: FakeTurn[]): FakeScript => ({ index }) => turns[Math.min(index, turns.length - 1)];
@@ -22,7 +46,7 @@ function fixture(): string {
   return root;
 }
 
-test('agent takes a preview screenshot and reads console errors of the fixture page (F-PRV-5)', { skip: findChrome() ? false : 'no Chrome/Chromium' }, async () => {
+test('agent takes a preview screenshot and reads console errors of the fixture page (F-PRV-5)', { skip: findChrome() && sandboxProcAvailable() ? false : 'no Chrome/Chromium, or the sandbox cannot give a contained browser a private /proc on this host' }, async () => {
   const root = fixture();
   const turns: FakeTurn[] = [
     { toolCalls: [{ name: 'preview_screenshot', args: {} }], usage: { input: 50, output: 5 } },

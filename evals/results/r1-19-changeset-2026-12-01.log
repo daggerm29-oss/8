@@ -1,0 +1,12 @@
+✔ changeset: create + edit + rename + delete form one changeset (1974.790344ms)
+✔ changeset: rejecting one hunk leaves the others applied (5931.850811ms)
+✔ changeset: rejecting the changeset restores all four files byte-for-byte (1872.243291ms)
+✔ changeset: create_file refuses to overwrite, rename refuses an existing destination (206.321086ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10300.542793

@@ -1,0 +1,18 @@
+[96msrc/a.ts[0m:[93m1[0m:[93m14[0m - [91merror[0m[90m TS2322: [0mType 'string' is not assignable to type 'number'.
+
+[7m1[0m export const n: number = 'one';
+[7m [0m [91m             ~[0m
+
+[96msrc/a.ts[0m:[93m3[0m:[93m12[0m - [91merror[0m[90m TS2339: [0mProperty 'toFixedd' does not exist on type 'string'.
+
+[7m3[0m   return x.toFixedd();
+[7m [0m [91m           ~~~~~~~~[0m
+
+[96msrc/a.ts[0m:[93m5[0m:[93m14[0m - [91merror[0m[90m TS2304: [0mCannot find name 'missingName'.
+
+[7m5[0m let unused = missingName;
+[7m [0m [91m             ~~~~~~~~~~~[0m
+
+
+Found 3 errors in the same file, starting at: src/a.ts[90m:1[0m
+

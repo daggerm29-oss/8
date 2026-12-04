@@ -6,7 +6,7 @@ const base = {
   tools: { supported: true, parallel: true, strictSchema: false, dialect: 'gemini' as const },
   reasoning: { controls: ['level'] as Array<'level'>, returnsSummary: true, statefulItems: true },
   structuredOutput: { supported: true, strict: false },
-  caching: { kind: 'implicit' as const },
+  caching: { kind: 'explicit' as const, minTokens: 1024 },
   origin: 'bundled' as const,
 };
 
@@ -39,3 +39,11 @@ export const GEMINI_MODELS: ModelManifest[] = [
 ];
 
 export const GEMINI_DEFAULT_MODEL = 'gemini-3.8-flash';
+
+/**
+ * Deprecated or shut-down model IDs (ai.google.dev/gemini-api/docs/deprecations), hidden from `models.list`
+ * even when the live endpoint still returns them. Value = migration hint shown when one is requested.
+ */
+export const GEMINI_RETIRED: Record<string, string> = {
+  'gemini-2.5-computer-use-preview-10-2025': `shut down; Helix does not use provider computer-use models — use ${GEMINI_DEFAULT_MODEL} with Helix browser tools`,
+};

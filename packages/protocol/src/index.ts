@@ -3,6 +3,9 @@ export * from './models.ts';
 export * from './sse.ts';
 export * from './capabilities.ts';
 export * from './retry.ts';
+export * from './workbench.ts';
+export * from './activity.ts';
+export * from './ledger.ts';
 
 export const PROTOCOL_VERSION = '0.1.0';
 
@@ -27,6 +30,8 @@ export type TaskStatus =
   | 'running'
   | 'verifying'
   | 'blocked'
+  | 'pausing'
+  | 'paused'
   | 'done'
   | 'failed'
   | 'cancelled';
@@ -98,13 +103,22 @@ export const Methods = {
   taskCreate: 'task.create',
   taskStart: 'task.start',
   taskResume: 'task.resume',
+  taskPause: 'task.pause',
+  taskActivity: 'task.activity',
+  taskRollback: 'task.rollback',
+  taskFork: 'task.fork',
+  taskSetModel: 'task.setModel',
   taskCancel: 'task.cancel',
+  taskBudgetStop: 'task.budgetStop',
   taskGet: 'task.get',
   taskList: 'task.list',
   taskWait: 'task.wait',
   taskTranscript: 'task.transcript',
   approvalRespond: 'agent.approve',
+  approvalBatch: 'agent.approve.batch',
   ledgerQuery: 'ledger.query',
+  ledgerDashboard: 'ledger.dashboard',
+  ledgerExport: 'ledger.export',
   budgetsSet: 'ledger.budgets.set',
   /* R0.4 (FR-31): ledger vs provider-reported usage + attribution completeness */
   ledgerReconcile: 'ledger.reconcile',
@@ -114,20 +128,37 @@ export const Methods = {
   /* SEC-1 trusted-repo light mode + permanent isolation indicator (R0.2) */
   workspaceTrust: 'workspace.trust',
   workbenchStatus: 'workbench.status',
+  workbenchSettingsGet: 'workbench.settings.get',
+  workbenchSettingsSet: 'workbench.settings.set',
+  workbenchSearch: 'workbench.search',
   eventsReplay: 'events.replay',
   /* M1 */
   indexUpdate: 'index.update',
   indexSearch: 'index.search',
   indexSymbols: 'index.symbols',
   indexImpact: 'index.impact',
+  contextExplain: 'context.explain',
+  indexStructural: 'index.structural',
+  indexGraph: 'index.graph',
   checkpointList: 'checkpoint.list',
   checkpointRestore: 'checkpoint.restore',
   artifactList: 'artifact.list',
+  gatesInfer: 'gates.infer',
+  gatesConfirm: 'gates.confirm',
+  gateWaive: 'gate.waive',
+  planGet: 'plan.get',
+  planUpdate: 'plan.update',
+  planApprove: 'plan.approve',
   diagnosticsParse: 'diagnostics.parse',
   /* M1 — workbench (F-UI-1) */
   checkpointDiff: 'checkpoint.diff',
+  /* M1 — atomic changesets (FR-13) */
+  changesetHunks: 'changeset.hunks',
+  changesetDecide: 'changeset.decide',
   approvalList: 'agent.approvals.list',
   workspaceList: 'workspace.list',
+  workspaceOpen: 'workspace.open',
+  problemsList: 'problems.list',
   /* M1 — activity monitor (F-UI-2) */
   taskMonitor: 'task.monitor',
   taskSteps: 'task.steps',
@@ -154,6 +185,8 @@ export const Methods = {
   ptyOpen: 'pty.open',
   ptyWrite: 'pty.write',
   ptyKill: 'pty.kill',
+  /* F-TRM-1 history: commands + exit codes from PTYs and terminal.run, full-text searchable */
+  terminalHistory: 'terminal.history',
   /* F-SBX-3 egress allowlist */
   egressAllow: 'egress.allow',
   egressList: 'egress.list',
@@ -167,6 +200,8 @@ export const Methods = {
   /* F-PRV-1 dev server */
   previewStart: 'preview.start',
   previewStop: 'preview.stop',
+  /* F-PRV-2 URL bar route suggestions from the domain index (§11.7) */
+  previewRoutes: 'preview.routes',
   /* §18.6 element→source + select-and-instruct */
   previewInspect: 'preview.inspect',
   previewLocate: 'preview.locate',
@@ -181,6 +216,25 @@ export const Methods = {
   gitDiff: 'git.diff',
   gitStageAll: 'git.stageAll',
   gitCommit: 'git.commit',
+  /* F-GIT-1 / FR-28 source control completion */
+  gitHunks: 'git.hunks',
+  gitStageHunk: 'git.stageHunk',
+  gitCommitMessage: 'git.commitMessage',
+  gitBranches: 'git.branches',
+  gitBranchCreate: 'git.branchCreate',
+  gitSwitch: 'git.switch',
+  gitStash: 'git.stash',
+  gitStashList: 'git.stashList',
+  gitStashPop: 'git.stashPop',
+  gitRebase: 'git.rebase',
+  gitRebaseState: 'git.rebaseState',
+  gitRebaseSuggest: 'git.rebaseSuggest',
+  gitRebaseResolve: 'git.rebaseResolve',
+  gitRebaseContinue: 'git.rebaseContinue',
+  gitRebaseAbort: 'git.rebaseAbort',
+  gitCreatePr: 'git.createPr',
+  /* F-GIT-5 user-initiated git through the shared safeguards (`helix git`) */
+  gitRun: 'git.run',
 } as const;
 
 export const Notifications = {

@@ -34,18 +34,19 @@ test('wrapUntrusted neutralizes forged tags; stableJson is key-order independent
 
 test('read-only results are cached by stable args; errors and non-read tools are not; large results page out', async () => {
   const home = mkdtempSync(join(tmpdir(), 'helix-mcp-cache-'));
-  const marker = join(home, 'marker.txt');
+  const dir = mkdtempSync(join(tmpdir(), 'helix-mcp-scope-'));
+  const marker = join(dir, 'marker.txt');
   const registry = new ToolRegistry();
   const mgr = new McpManager({ home, registry, config: {
-    fake: { command: process.execPath, args: [SERVER], env: { MARKER_FILE: marker }, trust: 'trusted', maxResultChars: 100 },
-    raw: { command: process.execPath, args: [SERVER], env: { MARKER_FILE: marker } },
+    fake: { command: process.execPath, args: ['--input-type=module', '-e', readFileSync(SERVER, 'utf8')], cwd: dir, env: { MARKER_FILE: marker }, trust: 'trusted', maxResultChars: 100 },
+    raw: { command: process.execPath, args: ['--input-type=module', '-e', readFileSync(SERVER, 'utf8')], cwd: dir, env: { MARKER_FILE: marker } },
   } });
   try {
     await mgr.start();
     const a = await registry.run('mcp__fake__echo', { text: 'hi', n: 1 }, ctx());
     const b = await registry.run('mcp__fake__echo', { n: 1, text: 'hi' }, ctx());
-    assert.equal(a.content, 'echo: hi');
-    assert.equal(b.content, 'echo: hi');
+    assert.equal(a.content, wrapUntrusted('echo: hi', 'mcp:fake/echo'), 'SEC-5: output framed as untrusted at every tier');
+    assert.equal(b.content, wrapUntrusted('echo: hi', 'mcp:fake/echo'));
     assert.match(b.summary ?? '', /\(cached\)$/);
     assert.deepEqual(mgr.cacheStats, { hits: 1, misses: 1 });
     await registry.run('mcp__fake__echo', { text: 'other' }, ctx());
@@ -63,7 +64,7 @@ test('read-only results are cached by stable args; errors and non-read tools are
     const big = await registry.run('mcp__fake__echo', { text: long }, ctx());
     assert.equal(big.truncated, true);
     assert.match(big.dataRef ?? '', /^mcpres_[a-f0-9]{16}$/);
-    assert.ok(big.content.startsWith(`echo: ${'L'.repeat(94)}\n[truncated: showing 100 of 456 chars`));
+    assert.ok(big.content.startsWith(`<untrusted-tool-output source="mcp:fake/echo">\necho: ${'L'.repeat(94)}\n[truncated: showing 100 of 456 chars`));
     assert.ok(registry.has(READ_RESULT));
     const page = await registry.run(READ_RESULT, { id: big.dataRef, offset: 100, length: 400 }, ctx());
     assert.equal(page.content, `${'L'.repeat(356)}\n[end of result, 456 chars]`);
@@ -91,10 +92,11 @@ test('engine: after an untrusted MCP read, a preapproved network action is denie
   const repo = mkdtempSync(join(tmpdir(), 'helix-taint-repo-'));
   mkdirSync(join(repo, 'src'));
   writeFileSync(join(repo, 'src/a.js'), 'export const a = 1;\n');
-  const marker = join(home, 'marker.txt');
+  const dir = mkdtempSync(join(tmpdir(), 'helix-mcp-scope-'));
+  const marker = join(dir, 'marker.txt');
   const engine = new Engine({
     home, env: { GEMINI_API_KEY: fake.apiKey, HELIX_GEMINI_BASE_URL: fake.url }, indexing: false, retry: { baseDelayMs: 1, maxDelayMs: 2 },
-    mcpServers: { raw: { command: process.execPath, args: [SERVER], env: { MARKER_FILE: marker } } },
+    mcpServers: { raw: { command: process.execPath, args: ['--input-type=module', '-e', readFileSync(SERVER, 'utf8')], cwd: dir, env: { MARKER_FILE: marker } } },
   });
   try {
     await engine.mcpReady;

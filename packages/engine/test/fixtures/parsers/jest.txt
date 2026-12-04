@@ -1,0 +1,39 @@
+FAIL ./sum.test.js
+  ✕ adds numbers (3 ms)
+  ✕ throws
+
+  ● adds numbers
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 4
+    Received: 3
+
+      1 | const sum = (a, b) => a + b;
+      2 | test('adds numbers', () => {
+    > 3 |   expect(sum(1, 2)).toBe(4);
+        |                     ^
+      4 | });
+      5 | test('throws', () => {
+      6 |   throw new TypeError('bad input');
+
+      at Object.toBe (sum.test.js:3:21)
+
+  ● throws
+
+    TypeError: bad input
+
+      4 | });
+      5 | test('throws', () => {
+    > 6 |   throw new TypeError('bad input');
+        |         ^
+      7 | });
+      8 |
+
+      at Object.<anonymous> (sum.test.js:6:9)
+
+Test Suites: 1 failed, 1 total
+Tests:       2 failed, 2 total
+Snapshots:   0 total
+Time:        0.296 s
+Ran all test suites.

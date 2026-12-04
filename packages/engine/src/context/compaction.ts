@@ -102,7 +102,7 @@ export function parseSummary(text: string): CompactionSummary | null {
 
 type ToolCall = Extract<Part, { type: 'tool_call' }>;
 type ToolResult = Extract<Part, { type: 'tool_result' }>;
-const WRITE_TOOLS = new Set(['edit_file', 'write_file', 'create_file']);
+const WRITE_TOOLS = new Set(['edit_file', 'write_file', 'create_file', 'delete_file', 'rename_file']);
 
 /** Summary built without a model call (provider error, budget, or unparsable output). */
 export function deterministicSummary(messages: Message[], previous?: CompactionSummary): CompactionSummary {

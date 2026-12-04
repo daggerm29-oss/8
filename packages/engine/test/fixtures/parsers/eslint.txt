@@ -1,0 +1,9 @@
+
+/tmp/corp/w/es/src/b.js
+  1:7   error    'unusedVar' is assigned a value but never used  no-unused-vars
+  2:5   error    'window' is not defined                         no-undef
+  2:12  warning  Expected '===' and instead saw '=='             eqeqeq
+  3:3   error    'undefinedFn' is not defined                    no-undef
+
+✖ 4 problems (3 errors, 1 warning)
+

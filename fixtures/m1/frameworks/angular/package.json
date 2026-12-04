@@ -1,0 +1,21 @@
+{
+  "name": "fx",
+  "private": true,
+  "scripts": {
+    "start": "ng serve"
+  },
+  "dependencies": {
+    "@angular/core": "20.1.0",
+    "@angular/common": "20.1.0",
+    "@angular/compiler": "20.1.0",
+    "@angular/platform-browser": "20.1.0",
+    "rxjs": "7.8.2",
+    "tslib": "2.8.1",
+    "zone.js": "0.15.1"
+  },
+  "devDependencies": {
+    "@angular/cli": "20.1.0",
+    "@angular/build": "20.1.0",
+    "typescript": "5.8.3"
+  }
+}

@@ -1,10 +1,47 @@
-import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer as createHttpServer, request as httpRequest, get as httpGet, type IncomingMessage, type ServerResponse } from 'node:http';
+import { connect as netConnect, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { WebSocket } from 'ws';
 import { prefixedId } from '../util/ids.ts';
+import { DEFAULT_RO_PATHS, LocalSandbox, SandboxUnavailableError, sandboxProcAvailable } from '../sandbox/sandbox.ts';
+import { PageSession, type ActionResult, type BrowserAction } from './session.ts';
+import { TelemetryCollector, type BrowserProblem } from './telemetry.ts';
+
+/** In-sandbox ports of the contained browser: DevTools (exposed to the Engine) and the dev-server proxy (inbound). */
+const CDP_PORT = 9222;
+const PROXY_PORT = 9333;
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+
+/**
+ * Host side of the contained browser's only network route (§16.3, §18.5): an HTTP proxy that forwards plain
+ * requests and CONNECT tunnels to host-loopback ports the caller allows (the running dev servers) and answers 403
+ * to everything else, so page scripts cannot reach the Engine RPC port, other host services, or the internet.
+ */
+export function browserProxy(allow: (host: string, port: number) => boolean): (client: Socket) => void {
+  const target = (host: string, port: number) => (LOOPBACK.has(host) || /^[a-z0-9-]+\.localhost$/i.test(host)) && Number.isInteger(port) && allow(host, port);
+  const server = createHttpServer((req: IncomingMessage, res: ServerResponse) => {
+    let url: URL;
+    try { url = new URL(req.url ?? ''); } catch { res.writeHead(400).end(); return; }
+    const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
+    if (url.protocol !== 'http:' || !target(url.hostname, port)) { res.writeHead(403, { 'content-type': 'text/plain' }).end('blocked by Helix browser policy'); return; }
+    const up = httpRequest({ host: '127.0.0.1', port, method: req.method, path: url.pathname + url.search, headers: req.headers }, (r) => { res.writeHead(r.statusCode ?? 502, r.headers); r.pipe(res); });
+    up.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end(); });
+    req.pipe(up);
+  });
+  server.on('connect', (req: IncomingMessage, client: Socket, head: Buffer) => {
+    // The HTTP server drops its socket listeners on CONNECT; Chrome may already have closed a refused probe tunnel.
+    client.on('error', () => client.destroy());
+    const m = /^(\[[^\]]+\]|[^:]+):(\d+)$/.exec(req.url ?? '');
+    if (!m || !target(m[1], Number(m[2]))) { client.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
+    const up = netConnect(Number(m[2]), '127.0.0.1', () => { client.write('HTTP/1.1 200 Connection Established\r\n\r\n'); if (head.length) up.write(head); up.pipe(client); client.pipe(up); });
+    const end = () => { client.destroy(); up.destroy(); };
+    up.on('error', end); client.on('error', end);
+  });
+  return (client) => server.emit('connection', client);
+}
 
 const CHROME_CANDIDATES = ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/opt/google/chrome/chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'];
 
@@ -43,13 +80,18 @@ export interface A11yNode {
   children?: A11yNode[];
 }
 
-/** Environment Snapshot v1 subset (F-PRV-4, §18.4): no build status, visual pHash, or boxes yet. */
+export interface SnapshotBuildError { source: string; message: string; file?: string; line?: number }
+
+/** Environment Snapshot v1 (F-PRV-4, §18.4); node boxes and source locations (§18.6) are not included yet. */
 export interface EnvironmentSnapshot {
   v: 1;
   seq: number;
   at: string;
   page: { url: string; title: string; viewport: { w: number; h: number }; scroll: { y: number; maxY: number } };
+  build: { status: 'ok' | 'compiling' | 'error'; errors?: SnapshotBuildError[] };
   ui: { tree: A11yNode[]; textDigest: string; focused?: string };
+  /** pHash of the viewport on every snapshot; the image is attached only when requested or changed beyond θ on a visual task. */
+  visual: { phash: string; changedFromPrev: number; imageRef?: { path: string; w: number; h: number; bytes: number } };
   console: { newErrors: ConsoleEntry[]; newWarnings: number };
   network: { failed: NetEvent[]; slow: NetEvent[]; pending: number };
   diff?: { since: number; added: A11yNode[]; removed: A11yNode[]; changed: Array<{ ref: string; field: string; from: string; to: string }> };
@@ -72,13 +114,17 @@ const LANDMARKS = new Set(['banner', 'navigation', 'main', 'contentinfo', 'compl
 const STATES = ['checked', 'disabled', 'expanded', 'selected', 'pressed', 'focused', 'required', 'invalid'];
 const clip = (s: string, n = 80) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-interface RawAx { nodeId: string; ignored?: boolean; role?: { value?: string }; name?: { value?: string }; value?: { value?: unknown }; properties?: Array<{ name: string; value: { value?: unknown } }>; childIds?: string[]; parentId?: string }
+export interface RawAx { nodeId: string; ignored?: boolean; role?: { value?: string }; name?: { value?: string }; value?: { value?: unknown }; properties?: Array<{ name: string; value: { value?: unknown } }>; childIds?: string[]; parentId?: string; backendDOMNodeId?: number }
 
-/** Deterministic pruning (§18.4 steps 2–5, minus boxes): keep interactive roles, landmarks, headings, alerts, named images; lift everything else. */
-export function pruneAxTree(raw: RawAx[]): { tree: A11yNode[]; focused?: string } {
+/**
+ * Deterministic pruning (§18.4 steps 2–5, minus boxes): keep interactive roles, landmarks, headings, alerts, named images; lift everything else.
+ * `nodes` maps every emitted ref to its DOM node so automation tools (§18.5) can act on it.
+ */
+export function pruneAxTree(raw: RawAx[]): { tree: A11yNode[]; focused?: string; nodes: Map<string, number> } {
   const byId = new Map(raw.map((n) => [n.nodeId, n]));
   const root = raw.find((n) => !n.parentId || !byId.has(n.parentId));
   const used = new Map<string, number>();
+  const nodes = new Map<string, number>();
   let focused: string | undefined;
   const visit = (n: RawAx, landmarks: string[]): A11yNode[] => {
     const role = String(n.role?.value ?? '');
@@ -91,6 +137,7 @@ export function pruneAxTree(raw: RawAx[]): { tree: A11yNode[]; focused?: string 
     const seen = (used.get(base) ?? 0) + 1;
     used.set(base, seen);
     const node: A11yNode = { ref: `@e${base}${seen > 1 ? `-${seen}` : ''}`, role };
+    if (n.backendDOMNodeId !== undefined) nodes.set(node.ref, n.backendDOMNodeId);
     if (name) node.name = clip(name);
     const value = n.value?.value;
     if (value !== undefined && value !== '') node.value = clip(String(value));
@@ -100,10 +147,10 @@ export function pruneAxTree(raw: RawAx[]): { tree: A11yNode[]; focused?: string 
     if (kids.length) node.children = kids;
     return [node];
   };
-  return { tree: root ? visit(root, []) : [], focused };
+  return { tree: root ? visit(root, []) : [], focused, nodes };
 }
 
-function flatten(tree: A11yNode[], out = new Map<string, A11yNode>()): Map<string, A11yNode> {
+export function flatten(tree: A11yNode[], out = new Map<string, A11yNode>()): Map<string, A11yNode> {
   for (const n of tree) { out.set(n.ref, n); if (n.children) flatten(n.children, out); }
   return out;
 }
@@ -127,26 +174,58 @@ export function diffSnapshots(prev: EnvironmentSnapshot, next: EnvironmentSnapsh
 
 const nodeLine = (n: A11yNode) => `${n.ref} ${n.role}${n.name ? ` "${n.name}"` : ''}${n.value ? ` = "${n.value}"` : ''}${n.state?.length ? ` [${n.state.join(', ')}]` : ''}`;
 
-/** Compact text form for the agent: diff only when a previous snapshot of the URL exists (unless `full`). */
+/** Token caps for the agent-facing snapshot text (plan F-PRV-4): full ≤ 1,500, diff ≤ 400. */
+export const SNAPSHOT_FULL_TOKENS = 1500;
+export const SNAPSHOT_DIFF_TOKENS = 400;
+const LIST_MAX = 5;
+
+/** Token estimate used for observation budgets (~4 chars/token, same rule as the ledger's attribution). */
+export function estimateTokens(text: string): number { return Math.ceil(text.length / 4); }
+
+/** Input tokens of one viewport screenshot (Gemini rule: ≤ 384 px both sides = 258, else 258 per 768 px tile) — the screenshot-observation baseline. */
+export function screenshotTokens(w: number, h: number): number {
+  return w <= 384 && h <= 384 ? 258 : Math.ceil(w / 768) * Math.ceil(h / 768) * 258;
+}
+
+/**
+ * Compact text form for the agent: diff only when a previous snapshot of the URL exists (unless `full`). The
+ * result never exceeds the full/diff token cap: tree or diff lines past the budget collapse into a "… N more" line.
+ */
 export function formatSnapshot(s: EnvironmentSnapshot, opts: { full?: boolean } = {}): string {
-  const out = [`snapshot #${s.seq} ${s.page.url} — "${s.page.title}" viewport ${s.page.viewport.w}x${s.page.viewport.h} scroll ${s.page.scroll.y}/${s.page.scroll.maxY} text ${s.ui.textDigest}${s.ui.focused ? ` focused ${s.ui.focused}` : ''}`];
-  if (s.diff && !opts.full) {
-    const d = s.diff;
-    out.push(`ui diff since #${d.since}: ${d.added.length} added, ${d.removed.length} removed, ${d.changed.length} changed`);
-    for (const n of d.added) out.push(`+ ${nodeLine(n)}`);
-    for (const n of d.removed) out.push(`- ${nodeLine(n)}`);
-    for (const c of d.changed) out.push(`~ ${c.ref} ${c.field}: "${c.from}" → "${c.to}"`);
+  const diffMode = !!s.diff && !opts.full;
+  const head = [`snapshot #${s.seq} ${clip(s.page.url, 120)} — "${clip(s.page.title, 80)}" viewport ${s.page.viewport.w}x${s.page.viewport.h} scroll ${s.page.scroll.y}/${s.page.scroll.maxY} text ${s.ui.textDigest}${s.ui.focused ? ` focused ${s.ui.focused}` : ''}`];
+  head.push(`build: ${s.build.status}${(s.build.errors ?? []).slice(0, 2).map((e) => ` · ${e.file ? `${e.file}${e.line ? `:${e.line}` : ''} ` : ''}${clip(e.message, 160)}`).join('')}`);
+  head.push(`visual: phash ${s.visual.phash} changed ${Math.round(s.visual.changedFromPrev * 100)}%${s.visual.imageRef ? ` image ${s.visual.imageRef.path} (${s.visual.imageRef.w}x${s.visual.imageRef.h})` : ''}`);
+  const lim = diffMode ? 2 : LIST_MAX, cl = diffMode ? 120 : 200;
+  const tail = [`console: ${s.console.newErrors.length} error(s), ${s.console.newWarnings} warning(s)`];
+  for (const e of s.console.newErrors.slice(0, lim)) tail.push(`  [error${e.count > 1 ? ` ×${e.count}` : ''}] ${clip(e.text, cl)}`);
+  if (s.console.newErrors.length > lim) tail.push(`  … ${s.console.newErrors.length - lim} more error(s)`);
+  tail.push(`network: ${s.network.failed.length} failed, ${s.network.slow.length} slow, ${s.network.pending} pending`);
+  const net = [...s.network.failed.map((n) => `  ${n.method} ${clip(n.url, 120)} → ${n.failed ?? n.status}`), ...s.network.slow.map((n) => `  slow ${n.method} ${clip(n.url, 120)} ${n.ms} ms`)];
+  tail.push(...net.slice(0, lim));
+  if (net.length > lim) tail.push(`  … ${net.length - lim} more request(s)`);
+  const body: string[] = [];
+  if (diffMode) {
+    const d = s.diff!;
+    body.push(`ui diff since #${d.since}: ${d.added.length} added, ${d.removed.length} removed, ${d.changed.length} changed`);
+    for (const n of d.added) body.push(`+ ${nodeLine(n)}`);
+    for (const n of d.removed) body.push(`- ${nodeLine(n)}`);
+    for (const c of d.changed) body.push(`~ ${c.ref} ${c.field}: "${clip(c.from, 60)}" → "${clip(c.to, 60)}"`);
   } else {
-    const walk = (nodes: A11yNode[], depth: number) => { for (const n of nodes) { out.push(`${'  '.repeat(depth)}${nodeLine(n)}`); if (n.children) walk(n.children, depth + 1); } };
-    out.push('ui:');
+    const walk = (nodes: A11yNode[], depth: number) => { for (const n of nodes) { body.push(`${'  '.repeat(depth)}${nodeLine(n)}`); if (n.children) walk(n.children, depth + 1); } };
+    body.push('ui:');
     walk(s.ui.tree, 1);
   }
-  out.push(`console: ${s.console.newErrors.length} error(s), ${s.console.newWarnings} warning(s)`);
-  for (const e of s.console.newErrors) out.push(`  [error${e.count > 1 ? ` ×${e.count}` : ''}] ${clip(e.text, 300)}`);
-  out.push(`network: ${s.network.failed.length} failed, ${s.network.slow.length} slow, ${s.network.pending} pending`);
-  for (const n of s.network.failed) out.push(`  ${n.method} ${n.url} → ${n.failed ?? n.status}`);
-  for (const n of s.network.slow) out.push(`  slow ${n.method} ${n.url} ${n.ms} ms`);
-  return out.join('\n');
+  const budget = (diffMode ? SNAPSHOT_DIFF_TOKENS : SNAPSHOT_FULL_TOKENS) * 4;
+  const len = (lines: string[]) => lines.reduce((n, l) => n + l.length + 1, 0);
+  let room = budget - len(head) - len(tail) - 200;
+  const kept: string[] = [];
+  for (let i = 0; i < body.length; i++) {
+    if (body[i].length + 1 > room) { kept.push(`  … ${body.length - i} more ${diffMode ? 'change' : 'node'} line(s) cut to fit the ${diffMode ? SNAPSHOT_DIFF_TOKENS : SNAPSHOT_FULL_TOKENS}-token cap; act on a listed ref, scroll, or request full`); break; }
+    kept.push(body[i]);
+    room -= body[i].length + 1;
+  }
+  return [...head, ...kept, ...tail].join('\n');
 }
 
 /** Element card for select-and-instruct (§18.6): what the agent is told about the clicked element. */
@@ -196,7 +275,7 @@ export interface PageCapture {
 }
 
 /** Minimal CDP session over one page WebSocket. */
-class Cdp {
+export class Cdp {
   private nextId = 1;
   private readonly pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   private readonly listeners = new Map<string, Array<(params: Record<string, unknown>) => void>>();
@@ -232,50 +311,101 @@ class Cdp {
   }
 }
 
+/** GET a DevTools JSON endpoint of the contained Chrome through the sandbox's exposed-port bridge. */
+function cdpJson<T>(sandbox: LocalSandbox, path: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const req = httpGet({ host: '127.0.0.1', port: CDP_PORT, path, createConnection: () => sandbox.connectPort(CDP_PORT), timeout: 2000 }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (c: string) => { body += c; });
+      res.on('end', () => { try { resolve(JSON.parse(body) as T); } catch (e) { reject(e); } });
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', reject);
+  });
+}
+
 /**
  * Headless Chrome driven over CDP for agent browser tools (F-PRV-5 minimal, §18.5). One browser per Engine,
  * launched lazily with a throwaway profile; it only ever navigates to the workspace dev-server URL.
  */
 export class PreviewBrowser {
-  private proc?: ChildProcess;
+  private sandbox?: LocalSandbox;
+  private stopChrome?: () => void;
   private profile?: string;
   private cdp?: Promise<Cdp>;
   private queue: Promise<unknown> = Promise.resolve();
   private readonly chrome: string | null;
   private readonly outDir: string;
-  private readonly lastSnapshot = new Map<string, EnvironmentSnapshot>();
-  private seq = 0;
+  private readonly allowTarget: (host: string, port: number) => boolean;
+  private readonly createSandbox: (dir: string, roPaths: string[]) => LocalSandbox;
+  private session?: PageSession;
+  /** Runtime telemetry of the preview tab (F-PRV-3): source-mapped exceptions, Web Vitals, marks, overlay build errors. */
+  telemetry?: TelemetryCollector;
+  private readonly onProblems?: (problems: BrowserProblem[], url: string) => void;
 
-  constructor(opts: { outDir: string; chrome?: string | null }) {
+  /**
+   * `allowTarget` decides which host-loopback ports pages may load (the Engine passes its running dev servers;
+   * the default allows any loopback port). Chrome always runs inside a sandbox (F-SBX-2, SEC-1).
+   * `onProblems` receives the tab's current problem list whenever an exception or overlay build error appears or clears.
+   */
+  constructor(opts: { outDir: string; chrome?: string | null; allowTarget?: (host: string, port: number) => boolean; createSandbox?: (dir: string, roPaths: string[]) => LocalSandbox; onProblems?: (problems: BrowserProblem[], url: string) => void }) {
     this.outDir = opts.outDir;
+    this.onProblems = opts.onProblems;
     this.chrome = opts.chrome === undefined ? findChrome() : opts.chrome;
+    this.allowTarget = opts.allowTarget ?? (() => true);
+    this.createSandbox = opts.createSandbox ?? ((dir, roPaths) => new LocalSandbox(prefixedId('browser'), dir, { roPaths }));
   }
 
+  /** Chrome is installed and the sandbox can give it the private /proc it needs; otherwise browser tools are refused. */
   available(): boolean {
-    return this.chrome !== null;
+    return this.chrome !== null && sandboxProcAvailable();
   }
 
   private connect(): Promise<Cdp> {
     if (this.cdp) return this.cdp;
     this.cdp = (async () => {
       if (!this.chrome) throw new Error('no Chrome/Chromium found (set HELIX_CHROME)');
-      this.profile = mkdtempSync(join(tmpdir(), 'helix-chrome-'));
-      this.proc = spawn(this.chrome, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--disable-dev-shm-usage', '--no-sandbox', `--user-data-dir=${this.profile}`, '--remote-debugging-port=0', '--window-size=1280,800', 'about:blank'], { stdio: 'ignore' });
-      const portFile = join(this.profile, 'DevToolsActivePort');
-      const deadline = Date.now() + 20_000;
-      while (!existsSync(portFile) || !readFileSync(portFile, 'utf8').includes('\n')) {
-        if (Date.now() > deadline || this.proc.exitCode !== null) throw new Error('Chrome did not start');
-        await new Promise((r) => setTimeout(r, 100));
+      const chrome = realpathSync(this.chrome);
+      const installDir = dirname(chrome);
+      const roPaths = DEFAULT_RO_PATHS.some((p) => installDir.startsWith(p + '/')) ? [] : [installDir];
+      this.profile = realpathSync(mkdtempSync(join(tmpdir(), 'helix-chrome-')));
+      const sandbox = (this.sandbox = this.createSandbox(this.profile, roPaths));
+      if (!sandbox.procCapable()) throw new SandboxUnavailableError('the contained browser needs a private /proc, which this sandbox cannot mount; Chrome is not started on the host');
+      const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+      const args = ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--disable-dev-shm-usage', '--no-sandbox', '--no-zygote',
+        `--user-data-dir=${this.profile}/data`, `--remote-debugging-address=127.0.0.1`, `--remote-debugging-port=${CDP_PORT}`, `--proxy-server=http://127.0.0.1:${PROXY_PORT}`, '--proxy-bypass-list=<-loopback>', '--window-size=1280,800', 'about:blank'];
+      const session = await sandbox.openStdio(`exec ${q(chrome)} ${args.map(q).join(' ')}`, { proc: true, exposePorts: [CDP_PORT], inbound: [{ port: PROXY_PORT, handler: browserProxy(this.allowTarget) }] });
+      session.process.stdout.resume();
+      let stderrTail = '';
+      session.process.stderr.setEncoding('utf8');
+      session.process.stderr.on('data', (c: string) => { stderrTail = (stderrTail + c).slice(-2000); });
+      session.process.stdin.end();
+      let exited: string | null = null;
+      session.process.once('close', (code: number | null, signal: string | null) => { exited = `exited code=${code} signal=${signal}`; });
+      this.stopChrome = session.kill;
+      const startedAt = Date.now();
+      const deadline = startedAt + 20_000;
+      let pages: Array<{ type: string; webSocketDebuggerUrl: string }> | null = null;
+      while (!pages) {
+        if (Date.now() > deadline || exited) {
+          const reason = exited ?? `no CDP response after ${Date.now() - startedAt} ms`;
+          throw new Error(`Chrome did not start in the sandbox (${reason}); stderr: ${stderrTail.trim().slice(-1200) || '<empty>'}`);
+        }
+        pages = await cdpJson<Array<{ type: string; webSocketDebuggerUrl: string }>>(sandbox, '/json/list').catch(() => null);
+        if (!pages) await new Promise((r) => setTimeout(r, 100));
       }
-      const port = Number(readFileSync(portFile, 'utf8').split('\n')[0]);
-      const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as Array<{ type: string; webSocketDebuggerUrl: string }>;
       const page = pages.find((p) => p.type === 'page');
       if (!page) throw new Error('Chrome has no page target');
-      const ws = new WebSocket(page.webSocketDebuggerUrl, { perMessageDeflate: false });
+      const ws = new WebSocket(page.webSocketDebuggerUrl, { perMessageDeflate: false, createConnection: () => sandbox.connectPort(CDP_PORT) });
       await new Promise<void>((res, rej) => { ws.once('open', () => res()); ws.once('error', rej); });
       const cdp = new Cdp(ws);
       await Promise.all([cdp.send('Page.enable'), cdp.send('Runtime.enable'), cdp.send('Log.enable'), cdp.send('Network.enable'), cdp.send('Accessibility.enable')]);
       await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      const telemetry = new TelemetryCollector(cdp, { onProblems: this.onProblems });
+      this.telemetry = telemetry;
+      this.session = new PageSession(cdp, { outDir: this.outDir, build: () => telemetry.build });
+      await this.telemetry.install();
       return cdp;
     })();
     this.cdp.catch(() => { this.cdp = undefined; this.kill(); });
@@ -343,9 +473,7 @@ export class PreviewBrowser {
         return { cdp, capture: { ...info.result.value, console: deduped, network, pending: [...requests.values()].filter((r) => !r.done).length, status }, extra };
       } finally { offs.forEach((o) => o()); }
     };
-    const next = this.queue.then(run, run);
-    this.queue = next.catch(() => {});
-    return next;
+    return this.enqueue(run);
   }
 
   /** Screenshot the page at `url` into `outDir`; returns the PNG path plus page facts. */
@@ -363,26 +491,23 @@ export class PreviewBrowser {
    * Environment Snapshot (F-PRV-4): load `url`, prune the accessibility tree into stable refs, and attach
    * telemetry (F-PRV-3) from this load. A previous snapshot of the same URL yields a ref-level diff.
    */
-  async snapshot(url: string, opts: { timeoutMs?: number } = {}): Promise<EnvironmentSnapshot> {
-    const { capture, extra } = await this.load(url, opts.timeoutMs ?? 15_000, async (cdp) => {
-      const ax = await cdp.send<{ nodes: RawAx[] }>('Accessibility.getFullAXTree');
-      const page = await cdp.send<{ result: { value: { w: number; h: number; y: number; maxY: number; text: string } } }>('Runtime.evaluate', {
-        expression: '({ w: innerWidth, h: innerHeight, y: Math.round(scrollY), maxY: Math.max(0, document.documentElement.scrollHeight - innerHeight), text: document.body ? document.body.innerText : "" })', returnByValue: true,
-      });
-      return { ax: ax.nodes, page: page.result.value };
+  async snapshot(url?: string, opts: { timeoutMs?: number; visual?: boolean; visualTask?: boolean } = {}): Promise<EnvironmentSnapshot> {
+    return this.enqueue(async () => {
+      await this.connect();
+      if (url) await this.session!.navigate(url, opts.timeoutMs ?? 15_000);
+      return this.session!.snapshot({ visual: opts.visual, visualTask: opts.visualTask });
     });
-    const { tree, focused } = pruneAxTree(extra.ax);
-    const snap: EnvironmentSnapshot = {
-      v: 1, seq: ++this.seq, at: new Date().toISOString(),
-      page: { url: capture.url, title: capture.title, viewport: { w: extra.page.w, h: extra.page.h }, scroll: { y: extra.page.y, maxY: extra.page.maxY } },
-      ui: { tree, textDigest: createHash('sha1').update(extra.page.text).digest('hex').slice(0, 12), ...(focused ? { focused } : {}) },
-      console: { newErrors: capture.console.filter((e) => e.level === 'error'), newWarnings: capture.console.filter((e) => e.level === 'warning' || e.level === 'warn').reduce((n, e) => n + e.count, 0) },
-      network: { failed: capture.network.filter((n) => n.failed || (n.status ?? 0) >= 400), slow: capture.network.filter((n) => !n.failed && (n.ms ?? 0) > SLOW_MS), pending: capture.pending },
-    };
-    const prev = this.lastSnapshot.get(url);
-    if (prev) snap.diff = diffSnapshots(prev, snap);
-    this.lastSnapshot.set(url, snap);
-    return snap;
+  }
+
+  /** Run an automation tool on the current page (F-PRV-5, §18.5); `navigate` URLs must already be vetted by the caller. */
+  async act(action: BrowserAction): Promise<ActionResult> {
+    return this.enqueue(async () => { await this.connect(); return this.session!.act(action); });
+  }
+
+  private enqueue<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(fn, fn);
+    this.queue = next.catch(() => {});
+    return next;
   }
 
   /** Load `url` and describe the element at viewport point (x, y) (§18.6 element card); null when nothing is there. */
@@ -400,8 +525,10 @@ export class PreviewBrowser {
   }
 
   private kill(): void {
-    try { this.proc?.kill('SIGKILL'); } catch { /* gone */ }
-    this.proc = undefined;
+    this.stopChrome?.();
+    this.stopChrome = undefined;
+    this.sandbox?.destroy();
+    this.sandbox = undefined;
     if (this.profile) rmSync(this.profile, { recursive: true, force: true });
     this.profile = undefined;
   }
@@ -409,6 +536,8 @@ export class PreviewBrowser {
   async close(): Promise<void> {
     const cdp = this.cdp;
     this.cdp = undefined;
+    this.session = undefined;
+    this.telemetry = undefined;
     if (cdp) { try { (await cdp).ws.close(); } catch { /* not connected */ } }
     this.kill();
   }

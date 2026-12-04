@@ -28,6 +28,10 @@ Usage:
   helix audit verify              verify the audit hash chain (exit 1 and the first broken row if tampered)
   helix audit export [--category <c>]   print the audit log as JSONL (§26.5 record shape)
   helix trace <task-id>           print a task's span tree (tokens, latency, tool I/O refs)
+  helix pr create --title <t> [--body <b>] [--base <branch>] [--draft]   open a GitHub PR for the current branch (your git credentials)
+  helix commit-message            draft a commit message for the staged diff (Tier-S model)
+  helix git [--yes] [--] <args>   run git through the safeguards agents use (force-push, protected branch, reset --hard,
+                                 remote delete, history rewrite, > 50 deletions need --yes; secrets block commit/push)
 
 Options:
   -C, --cwd <dir>         workspace directory (default: current directory)
@@ -125,7 +129,15 @@ async function runAndWait(peer: RpcPeer, summary: TaskSummary, opts: { quiet: bo
     process.stderr.write(`helix task ${summary.id} · ${summary.provider}/${summary.model} · ${summary.workspacePath}\n`);
     (follower ?? eventFollower(peer)).follow(summary.id);
   }
-  const final = await peer.request<TaskSummary & { ledger: { calls: number; inputTokens: number; outputTokens: number; costUsd: number } }>(Methods.taskWait, { id: summary.id });
+  // F-TOK-2 pauses and asks on a hard budget limit; a headless run has nobody to ask, so it picks the offered `stop` option (exit 3).
+  const stopOnBudget = () => peer.request(Methods.taskBudgetStop, { id: summary.id }).catch(() => undefined);
+  const unsubscribe = peer.onNotification(Notifications.event, (params) => {
+    const e = params as HelixEvent;
+    if (e.task === summary.id && e.topic === 'budget.paused') void stopOnBudget();
+  });
+  const current = await peer.request<TaskSummary>(Methods.taskGet, { id: summary.id });
+  if (current.status === 'paused') await stopOnBudget();
+  const final = await peer.request<TaskSummary & { ledger: { calls: number; inputTokens: number; outputTokens: number; costUsd: number } }>(Methods.taskWait, { id: summary.id }).finally(unsubscribe);
   if (opts.json) process.stdout.write(`${JSON.stringify(final, null, 2)}\n`);
   else {
     process.stdout.write(`${final.status === 'done' ? final.result : `Task ${final.status}: ${final.error ?? ''}`}\n`);
@@ -153,7 +165,41 @@ async function printPlan(peer: RpcPeer, task: string): Promise<boolean> {
   return true;
 }
 
+/**
+ * `helix git [-C dir] [--yes] [--] <git args...>`: user-initiated git through the Engine's safeguards (F-GIT-5, §20.6),
+ * the same rules agents get. Exit 1 when blocked (deny or secret finding), 2 when approval (`--yes`) is needed.
+ */
+async function gitCommand(argv: string[]): Promise<number> {
+  let cwd = process.cwd();
+  let approve = false;
+  let i = 0;
+  for (; i < argv.length; i++) {
+    if ((argv[i] === '-C' || argv[i] === '--cwd') && argv[i + 1]) cwd = argv[++i];
+    else if (argv[i] === '--yes' || argv[i] === '-y') approve = true;
+    else { if (argv[i] === '--') i++; break; }
+  }
+  const args = argv.slice(i);
+  if (!args.length) { process.stderr.write('usage: helix git [-C dir] [--yes] [--] <git args...>\n'); return 2; }
+  const { peer, stop } = await connect([]);
+  try {
+    const r = await peer.request<{ status: 'ran' | 'needs-approval' | 'blocked'; findings: Array<{ op: string; reason: string }>; exitCode?: number; stdout?: string; stderr?: string }>(
+      Methods.gitRun, { workspacePath: resolve(cwd), args, approve });
+    for (const f of r.findings) process.stderr.write(`  ${r.status === 'ran' ? '✓ approved' : r.status === 'blocked' ? '✗ blocked' : '? needs approval'} [${f.op}] ${f.reason}\n`);
+    if (r.status === 'blocked') return 1;
+    if (r.status === 'needs-approval') { process.stderr.write('helix git: rerun with --yes to approve\n'); return 2; }
+    process.stdout.write(r.stdout ?? '');
+    process.stderr.write(r.stderr ?? '');
+    return r.exitCode ?? 1;
+  } catch (e) {
+    process.stderr.write(`helix git: ${(e as Error).message}\n`);
+    return 1;
+  } finally {
+    await stop();
+  }
+}
+
 export async function main(argv: string[]): Promise<number> {
+  if (argv[0] === 'git') return gitCommand(argv.slice(1));
   const { values, positionals } = parseArgs({
     args: argv, allowPositionals: true,
     options: {
@@ -161,6 +207,7 @@ export async function main(argv: string[]): Promise<number> {
       model: { type: 'string', short: 'm' }, 'max-steps': { type: 'string' }, budget: { type: 'string' }, allow: { type: 'string', multiple: true },
       json: { type: 'boolean' }, plan: { type: 'boolean' }, quiet: { type: 'boolean', short: 'q' }, help: { type: 'boolean', short: 'h' },
       url: { type: 'string' }, header: { type: 'string', multiple: true }, trusted: { type: 'boolean' }, role: { type: 'string', multiple: true }, category: { type: 'string' },
+      title: { type: 'string' }, body: { type: 'string' }, base: { type: 'string' }, draft: { type: 'boolean' },
     },
   });
   const [cmd, arg] = positionals;
@@ -175,7 +222,7 @@ export async function main(argv: string[]): Promise<number> {
     if (values[key] !== undefined && (!Number.isFinite(Number(values[key])) || Number(values[key]) < 0 || (key === 'max-steps' && (!Number.isSafeInteger(Number(values[key])) || Number(values[key]) === 0)))) throw new Error(`invalid --${key}`);
   }
   const opts = { quiet: Boolean(values.quiet), json: Boolean(values.json) };
-  const { peer, stop } = await connect(opts.quiet ? [] : ['task.*', 'agent.*', 'tool.*', 'verify.*', 'approval.*', 'context.*', 'artifact.*', 'model.fallback']);
+  const { peer, stop } = await connect(opts.quiet ? ['budget.paused'] : ['task.*', 'agent.*', 'tool.*', 'verify.*', 'approval.*', 'context.*', 'artifact.*', 'model.fallback', 'budget.paused']);
   const follower = opts.quiet ? undefined : eventFollower(peer);
   try {
     if (values.prompt || fileTask) {
@@ -205,6 +252,16 @@ export async function main(argv: string[]): Promise<number> {
       return 0;
     }
     const ws = resolve(values.cwd ?? process.cwd());
+    if (cmd === 'pr' && arg === 'create') {
+      if (!values.title?.trim()) { process.stderr.write('helix pr create: --title is required\n'); return 2; }
+      const pr = await peer.request<{ number: number; url: string; head: string; base: string }>(Methods.gitCreatePr, { workspacePath: ws, title: values.title, body: values.body ?? '', base: values.base, draft: Boolean(values.draft) });
+      process.stdout.write(opts.json ? `${JSON.stringify(pr)}\n` : `opened #${pr.number} (${pr.head} → ${pr.base}): ${pr.url}\n`);
+      return 0;
+    }
+    if (cmd === 'commit-message') {
+      process.stdout.write(`${(await peer.request<{ message: string }>(Methods.gitCommitMessage, { workspacePath: ws, provider: values.provider, model: values.model })).message}\n`);
+      return 0;
+    }
     if (cmd === 'checkpoints' && arg) {
       for (const c of await peer.request<Array<{ id: string; seq: number; at: string; files: Array<{ path: string; created: boolean }> }>>(Methods.checkpointList, { task: arg }))
         process.stdout.write(`${String(c.seq).padStart(3)}  ${c.id}  ${c.at}  ${c.files.map((f) => `${f.created ? '+' : '~'}${f.path}`).join(' ')}\n`);

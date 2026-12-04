@@ -1,0 +1,11 @@
+{
+  "name": "fx",
+  "private": true,
+  "scripts": {
+    "dev": "vite"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "vite": "7.1.0"
+  }
+}

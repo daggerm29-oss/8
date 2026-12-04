@@ -13,11 +13,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # R1.37 (NFR-6, FR-6, F-AUTH-1, SEC-2): real macOS hosts, Seatbelt light mode and the login Keychain via `security`.
+  ci-macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      HELIX_REQUIRE_SEATBELT: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter "@helix/engine..."
+      - name: Host architecture is ${{ matrix.arch }}
+        run: test "$(node -p process.arch)" = "${{ matrix.arch }}" && sw_vers
+      - name: Sandbox (Seatbelt light mode) and real Keychain
+        timeout-minutes: 8
+        working-directory: packages/engine
+        run: node --disable-warning=ExperimentalWarning --test --test-reporter=tap --test-timeout=120000 test/sandbox.test.ts test/keychain-macos.test.ts
+
   ci-linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       HELIX_SANDBOX_BACKENDS: local-container,local-unshare,local-os
+      HELIX_REDTEAM_REQUIRE_BROWSER: '1'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,8 +59,11 @@ jobs:
           cache: pnpm
       - name: Install Linux containment and desktop prerequisites
         run: |
-          sudo apt-get update
-          sudo apt-get install -y podman crun bubblewrap libnss3 libatk-bridge2.0-0 libgtk-3-0 libgbm1 libasound2t64
+          for i in 1 2 3 4; do
+            sudo apt-get update && sudo apt-get install -y -o Acquire::Retries=3 podman crun bubblewrap libnss3 libatk-bridge2.0-0 libgtk-3-0 libgbm1 libasound2t64 && break
+            [ "$i" = 4 ] && exit 1
+            sleep $((i * 15))
+          done
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: pnpm install --frozen-lockfile
       - name: TypeScript
@@ -43,6 +76,8 @@ jobs:
         run: node --test packages/engine/test/core.test.ts
       - name: Provider conformance (no live credentials)
         run: pnpm --filter @helix/provider-conformance test
+      - name: PERF regression gate logic (R1.38)
+        run: node --test bench/test/gate.test.mjs
       - name: Agent exit and restart regressions (fail fast)
         timeout-minutes: 3
         working-directory: packages/engine
@@ -50,7 +85,10 @@ jobs:
       - name: Engine A-local suites and all backend conformance
         timeout-minutes: 12
         working-directory: packages/engine
-        run: node --disable-warning=ExperimentalWarning --test --test-reporter=tap --test-timeout=120000 --test-concurrency=1 "test/**/*.test.ts"
+        # R1.8: delegate a cgroup v2 subtree (as systemd Delegate=yes would) so sandbox limits are kernel-enforced.
+        run: |
+          sudo sh ../../scripts/cgroup-delegate.sh "$(id -u)" $$
+          node --disable-warning=ExperimentalWarning --test --test-reporter=tap --test-timeout=120000 --test-concurrency=1 "test/**/*.test.ts"
       - name: CLI A-local suites
         run: pnpm --filter @helix/cli test
       - name: Install Electron binary
@@ -59,6 +97,13 @@ jobs:
         run: |
           node -e "const fs=require('fs');const e=require('./packages/desktop/node_modules/electron');if(!fs.existsSync(e))process.exit(1)"
           pnpm --filter @helix/desktop test
+      - name: Packaged desktop hardening and crash isolation (R1.4, SEC-13, NFR-4)
+        timeout-minutes: 10
+        working-directory: packages/desktop
+        run: |
+          sudo apt-get install -y xvfb
+          node --test test/hardening.test.mjs
+          npx playwright test e2e/crash.spec.ts
       - name: Red-team regression suites (existing M0-M2 coverage)
         working-directory: packages/engine
         run: node --test --test-concurrency=1 test/sandbox.test.ts test/sandbox-conformance.test.ts test/fail-closed.test.ts test/egress.test.ts test/mcp-safety.test.ts test/masking.test.ts test/git.test.ts
@@ -66,6 +111,8 @@ jobs:
         run: |
           node --test scripts/check-scope.test.mjs
           node scripts/check-scope.mjs
+          node --test scripts/next-task.test.mjs
+          node scripts/next-task.mjs --stdout > /dev/null
       - name: Retain evaluation evidence
         if: always()
         uses: actions/upload-artifact@v4

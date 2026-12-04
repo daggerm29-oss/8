@@ -1,0 +1,5 @@
+--- FAIL: TestAdd (0.00s)
+    calc_test.go:7: got 2 want 3
+FAIL
+FAIL	example.com/m	0.001s
+FAIL

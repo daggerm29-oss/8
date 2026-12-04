@@ -138,6 +138,16 @@ test('engine: fs.tree/fs.read/terminal.run over WS for known workspaces only, wi
     while (!ptyExit && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
     assert.deepEqual(ptyExit, { ptyId, exitCode: 5 });
     await assert.rejects(peer.request(Methods.ptyWrite, { ptyId, data: 'x' }), /no such terminal/);
+    assert.doesNotMatch(ptyOut, /\x1b\]633/, 'shell-integration markers never reach the client');
+
+    // F-TRM-1 history over RPC: PTY commands (with Ctrl-C's 130) and terminal.run, searchable.
+    type H = { commands: { command: string; exitCode: number | null; label: string }[] };
+    const hist = (await peer.request(Methods.terminalHistory, { workspacePath: root, query: 'AFTER_42' }) as H).commands;
+    assert.deepEqual(hist.map((c) => [c.command, c.exitCode]), [['echo AFTER_$((6*7))', 0]]);
+    const failed = (await peer.request(Methods.terminalHistory, { workspacePath: root, failed: true }) as H).commands;
+    assert.ok(failed.some((c) => c.command === 'sleep 30; echo NOT_INTERRUPTED' && c.exitCode === 130), JSON.stringify(failed));
+    const runs = (await peer.request(Methods.terminalHistory, { workspacePath: root, query: 'sleep' }) as H).commands;
+    assert.ok(runs.some((c) => c.label === 'run' && c.command === 'sleep 20'), 'terminal.run commands are recorded too');
     ws.close();
   } finally {
     await engine.close();

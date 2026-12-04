@@ -19,9 +19,19 @@ import {
   type TokenCount,
   type Usage,
 } from '@helix/protocol';
-import { GEMINI_DEFAULT_MODEL, GEMINI_MODELS } from './manifest.ts';
+import { createHash } from 'node:crypto';
+import { GEMINI_DEFAULT_MODEL, GEMINI_MODELS, GEMINI_RETIRED } from './manifest.ts';
 
-export { GEMINI_MODELS, GEMINI_DEFAULT_MODEL };
+export { GEMINI_MODELS, GEMINI_DEFAULT_MODEL, GEMINI_RETIRED };
+
+/** Migration hint for a deprecated/shut-down model, or undefined when the model is usable. */
+export function migrationHint(model: string, manifest?: ModelManifest): string | undefined {
+  return GEMINI_RETIRED[model] ?? (manifest?.status === 'deprecated' ? `deprecated; switch to ${GEMINI_DEFAULT_MODEL}` : undefined);
+}
+
+const CACHE_TTL_S = 300;
+/** Reuse a cache only if it outlives the request comfortably. */
+const CACHE_REUSE_MARGIN_MS = 30_000;
 
 export const GEMINI_DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 const PROVIDER = 'gemini';
@@ -38,6 +48,7 @@ interface GeminiPart {
   text?: string;
   thought?: boolean;
   thoughtSignature?: string;
+  inlineData?: { mimeType: string; data: string };
   functionCall?: { id?: string; name: string; args?: Record<string, unknown> };
   functionResponse?: { id?: string; name: string; response: Record<string, unknown> };
 }
@@ -93,6 +104,8 @@ export function toGeminiRequest(req: ModelRequest): Record<string, unknown> {
       if (p.type === 'text' && p.text.length > 0) {
         const sig = m.role === 'assistant' ? signatureOf(p) : undefined;
         parts.push(sig ? { text: p.text, thoughtSignature: sig } : { text: p.text });
+      } else if ((p.type === 'image' || p.type === 'file') && p.data) {
+        parts.push({ inlineData: { mimeType: p.mime, data: p.data } });
       } else if (p.type === 'tool_call' && m.role === 'assistant') {
         const call: GeminiPart['functionCall'] = { name: p.name, args: (p.args ?? {}) as Record<string, unknown> };
         if (!p.id.startsWith(SYNTHETIC_ID_PREFIX)) call.id = p.id;
@@ -123,6 +136,16 @@ export function toGeminiRequest(req: ModelRequest): Record<string, unknown> {
   }
   if (Object.keys(generationConfig).length) body.generationConfig = generationConfig;
   return body;
+}
+
+/**
+ * Number of leading messages in the stable prefix (F-TOK-4): through the last message carrying a cache breakpoint,
+ * never the final message (the request must keep a dynamic suffix). System and tools always belong to the prefix.
+ */
+export function stablePrefixLength(req: ModelRequest): number {
+  let k = 0;
+  req.messages.forEach((m, i) => { if (m.parts.some((p) => p.type === 'text' && p.cache?.breakpoint)) k = i + 1; });
+  return Math.min(k, Math.max(0, req.messages.length - 1));
 }
 
 export function normalizeGeminiUsage(u: GeminiUsage | undefined): Usage {
@@ -207,15 +230,74 @@ export class GeminiAdapter implements ProviderAdapter {
   private readonly fetchImpl: typeof fetch;
   private readonly models: ModelManifest[];
   private readonly live = new Map<string, ModelManifest>();
+  /** Explicit context caches keyed by a hash of model + stable prefix (§29.4). */
+  private readonly caches = new Map<string, { name: string; expiresAt: number }>();
+  private readonly uncacheable = new Set<string>();
+  private readonly now: () => number;
 
   /** `models` replaces the bundled overlay (used to describe deployments with narrower capabilities). */
-  constructor(opts: { fetch?: typeof fetch; models?: ModelManifest[] } = {}) {
+  constructor(opts: { fetch?: typeof fetch; models?: ModelManifest[]; now?: () => number } = {}) {
     this.fetchImpl = opts.fetch ?? fetch;
     this.models = opts.models ?? GEMINI_MODELS;
+    this.now = opts.now ?? Date.now;
   }
 
   bundledModels(): ModelManifest[] {
-    return this.models.map((m) => ({ ...m }));
+    return this.models.filter((m) => !migrationHint(m.id, m)).map((m) => ({ ...m }));
+  }
+
+  async validateKey(auth: AuthContext): Promise<'valid' | 'unverified'> {
+    const headers = this.headers(auth);
+    let res: Response;
+    try {
+      res = await this.fetchImpl(`${this.base(auth)}/models?pageSize=1`, { headers });
+    } catch {
+      return 'unverified';
+    }
+    if (res.ok) return 'valid';
+    const e = geminiHttpError(res.status, await res.text().catch(() => ''));
+    if (e.kind === 'auth') throw new ProviderError(PROVIDER, 'auth', `invalid Gemini API key: ${e.message}`, { status: e.status });
+    return 'unverified';
+  }
+
+  /**
+   * Move the stable prefix (system, tools, messages up to the last cache breakpoint) into a `cachedContents`
+   * resource and reference it, when the request marks a breakpoint, the model supports explicit caching, and the
+   * prefix meets its minimum size.
+   * Any non-auth failure falls back to the uncached request.
+   */
+  private async withCache(req: ModelRequest, auth: AuthContext, signal: AbortSignal): Promise<{ body: Record<string, unknown>; cacheWriteTokens: number }> {
+    const body = toGeminiRequest(req);
+    const manifest = this.manifestFor(req.model);
+    const prefixLength = stablePrefixLength(req);
+    if (manifest?.caching.kind !== 'explicit' || prefixLength === 0 || this.uncacheable.has(req.model)) return { body, cacheWriteTokens: 0 };
+    const prefixReq: ModelRequest = { ...req, messages: req.messages.slice(0, prefixLength) };
+    if (estimateTokens(prefixReq) < (manifest.caching.minTokens ?? 0)) return { body, cacheWriteTokens: 0 };
+    const prefixContents = toGeminiRequest(prefixReq).contents as GeminiContent[];
+    const cached: Record<string, unknown> = { contents: prefixContents };
+    for (const field of ['systemInstruction', 'tools', 'toolConfig']) if (body[field] !== undefined) cached[field] = body[field];
+    const rest: Record<string, unknown> = { ...body, contents: (body.contents as GeminiContent[]).slice(prefixContents.length) };
+    delete rest.systemInstruction;
+    delete rest.tools;
+    delete rest.toolConfig;
+    const key = createHash('sha256').update(req.model).update('\0').update(JSON.stringify(cached)).digest('hex');
+    const hit = this.caches.get(key);
+    if (hit && hit.expiresAt - this.now() > CACHE_REUSE_MARGIN_MS) return { body: { ...rest, cachedContent: hit.name }, cacheWriteTokens: 0 };
+    try {
+      const res = await this.fetchImpl(`${this.base(auth)}/cachedContents`, {
+        method: 'POST', headers: this.headers(auth), body: JSON.stringify({ model: `models/${req.model}`, ...cached, ttl: `${CACHE_TTL_S}s` }), signal,
+      });
+      if (!res.ok) throw geminiHttpError(res.status, await res.text());
+      const created = (await res.json()) as { name?: string; usageMetadata?: { totalTokenCount?: number } };
+      if (!created.name) throw new ProviderError(PROVIDER, 'invalid_request', 'cachedContents response has no name');
+      this.caches.set(key, { name: created.name, expiresAt: this.now() + CACHE_TTL_S * 1000 });
+      return { body: { ...rest, cachedContent: created.name }, cacheWriteTokens: created.usageMetadata?.totalTokenCount ?? 0 };
+    } catch (error) {
+      const e = this.normalizeError(error);
+      if (e.kind === 'auth' || e.kind === 'cancelled') throw e;
+      if (e.kind === 'invalid_request') this.uncacheable.add(req.model);
+      return { body, cacheWriteTokens: 0 };
+    }
   }
 
   /** Capability manifest for a model: last live listing, else the bundled overlay. */
@@ -244,6 +326,7 @@ export class GeminiAdapter implements ProviderAdapter {
         const id = live.name.replace(/^models\//, '');
         if (NON_CHAT_MODEL.test(id)) continue;
         const known = overlay.get(id);
+        if (migrationHint(id, known)) continue;
         if (known) {
           out.push({ ...known, contextWindow: live.inputTokenLimit ?? known.contextWindow, maxOutput: live.outputTokenLimit ?? known.maxOutput, origin: 'live+bundled' });
         } else {
@@ -296,10 +379,15 @@ export class GeminiAdapter implements ProviderAdapter {
     yield* degradationEvents(plan.degradations);
     const serial = req.parallelToolCalls === false;
     let droppedCalls = 0;
+    const hint = migrationHint(req.model, this.manifestFor(req.model));
+    if (hint) throw new ProviderError(PROVIDER, 'invalid_request', `model ${req.model} is ${hint}`);
     const url = `${this.base(auth)}/models/${encodeURIComponent(req.model)}:streamGenerateContent?alt=sse`;
     let res: Response;
+    let cacheWriteTokens = 0;
     try {
-      res = await this.fetchImpl(url, { method: 'POST', headers: this.headers(auth), body: JSON.stringify(toGeminiRequest(req)), signal });
+      const prepared = await this.withCache(req, auth, signal);
+      cacheWriteTokens = prepared.cacheWriteTokens;
+      res = await this.fetchImpl(url, { method: 'POST', headers: this.headers(auth), body: JSON.stringify(prepared.body), signal });
     } catch (error) {
       throw this.normalizeError(error);
     }
@@ -368,6 +456,8 @@ export class GeminiAdapter implements ProviderAdapter {
     const structured = plan.validateSchema && toolCalls === 0
       ? parseStructured(finalParts.filter((p) => p.type === 'text').map((p) => (p as { text: string }).text).join(''), plan.validateSchema)
       : undefined;
-    yield { type: 'done', message, usage: usage ?? { ...emptyUsage('estimate'), inputTokens: estimateTokens(req) }, finishReason: mapFinish(finish, toolCalls > 0), responseId, structured };
+    const finalUsage = usage ?? { ...emptyUsage('estimate'), inputTokens: estimateTokens(req) };
+    if (cacheWriteTokens) finalUsage.cacheWriteTokens = cacheWriteTokens;
+    yield { type: 'done', message, usage: finalUsage, finishReason: mapFinish(finish, toolCalls > 0), responseId, structured };
   }
 }

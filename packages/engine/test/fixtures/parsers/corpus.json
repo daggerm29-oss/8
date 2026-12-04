@@ -1,0 +1,55 @@
+{
+  "note": "Real outputs captured by capture.sh (tsc 5, eslint 9, jest 30, vitest 5, pytest 9, mypy 2.4, webpack 5.113, vite 8, next 16.5, go 1.23, cargo 1.9x, docker buildx). Expected values hand-checked against the generated sources.",
+  "entries": [
+    { "tool": "tsc", "fixture": "tsc.txt", "command": "npx tsc -p .", "expected": [
+      { "file": "src/a.ts", "line": 1, "severity": "error", "code": "TS2322", "message": "Type 'string' is not assignable to type 'number'" },
+      { "file": "src/a.ts", "line": 3, "severity": "error", "code": "TS2339", "message": "Property 'toFixedd' does not exist" },
+      { "file": "src/a.ts", "line": 5, "severity": "error", "code": "TS2304", "message": "Cannot find name 'missingName'" } ] },
+    { "tool": "tsc", "fixture": "tsc-pretty.txt", "command": "npx tsc -p . --pretty", "expected": [
+      { "file": "src/a.ts", "line": 1, "severity": "error", "code": "TS2322", "message": "Type 'string' is not assignable" },
+      { "file": "src/a.ts", "line": 3, "severity": "error", "code": "TS2339", "message": "toFixedd" },
+      { "file": "src/a.ts", "line": 5, "severity": "error", "code": "TS2304", "message": "missingName" } ] },
+    { "tool": "eslint", "fixture": "eslint.txt", "command": "npx eslint src", "root": "/tmp/corp/w/es", "expected": [
+      { "file": "src/b.js", "line": 1, "severity": "error", "code": "no-unused-vars", "message": "'unusedVar' is assigned a value but never used" },
+      { "file": "src/b.js", "line": 2, "severity": "error", "code": "no-undef", "message": "'window' is not defined" },
+      { "file": "src/b.js", "line": 2, "severity": "warning", "code": "eqeqeq", "message": "Expected '===' and instead saw '=='" },
+      { "file": "src/b.js", "line": 3, "severity": "error", "code": "no-undef", "message": "'undefinedFn' is not defined" } ] },
+    { "tool": "jest", "fixture": "jest.txt", "command": "npx jest --ci", "expected": [
+      { "file": "sum.test.js", "line": 3, "severity": "error", "message": "adds numbers: expect(received).toBe(expected)" },
+      { "file": "sum.test.js", "line": 6, "severity": "error", "message": "throws: TypeError: bad input" } ] },
+    { "tool": "vitest", "fixture": "vitest.txt", "command": "npx vitest run", "expected": [
+      { "file": "math.test.ts", "line": 4, "severity": "error", "message": "multiplies: AssertionError: expected 6 to be 7" } ] },
+    { "tool": "pytest", "fixture": "pytest.txt", "command": "pytest -q", "expected": [
+      { "file": "test_calc.py", "line": 5, "severity": "error", "message": "test_add: assert 3 == 4" },
+      { "file": "test_calc.py", "line": 8, "severity": "error", "message": "test_div: ZeroDivisionError: division by zero" } ] },
+    { "tool": "mypy", "fixture": "mypy.txt", "command": "mypy typed.py", "expected": [
+      { "file": "typed.py", "line": 4, "severity": "error", "code": "assignment", "message": "Incompatible types in assignment" },
+      { "file": "typed.py", "line": 5, "severity": "error", "code": "arg-type", "message": "Argument 1 to \"greet\" has incompatible type \"int\"" } ] },
+    { "tool": "webpack", "fixture": "webpack.txt", "command": "npx webpack --mode development", "expected": [
+      { "file": "src/index.js", "line": 1, "severity": "error", "message": "Module parse failed" } ] },
+    { "tool": "vite", "fixture": "vite.txt", "command": "npx vite build", "expected": [
+      { "file": "src/main.ts", "line": 3, "severity": "error", "message": "Unexpected token" } ] },
+    { "tool": "vite", "fixture": "vite-resolve.txt", "command": "npx vite build", "expected": [
+      { "file": "src/main.ts", "line": 1, "severity": "error", "message": "Could not resolve './nope'" } ] },
+    { "tool": "next", "fixture": "next-type.txt", "command": "npx next build", "expected": [
+      { "file": "app/page.tsx", "line": 2, "severity": "error", "code": "TS2322", "message": "Type 'string' is not assignable to type 'number'" } ] },
+    { "tool": "next", "fixture": "next-syntax.txt", "command": "npx next build", "expected": [
+      { "file": "w/nx/app/page.tsx", "line": 2, "severity": "error", "message": "Expression expected" } ] },
+    { "tool": "go", "fixture": "go-build.txt", "command": "go build ./...", "expected": [
+      { "file": "main.go", "line": 6, "severity": "error", "message": "declared and not used: s" },
+      { "file": "main.go", "line": 6, "severity": "error", "message": "cannot use 5 (untyped int constant) as string value" },
+      { "file": "main.go", "line": 7, "severity": "error", "message": "undefined: undefinedThing" } ] },
+    { "tool": "go", "fixture": "go-test.txt", "command": "go test ./...", "expected": [
+      { "file": "calc_test.go", "line": 7, "severity": "error", "message": "got 2 want 3" } ] },
+    { "tool": "cargo", "fixture": "cargo.txt", "command": "cargo build", "expected": [
+      { "file": "src/main.rs", "line": 4, "severity": "error", "code": "E0425", "message": "cannot find value `y` in this scope" },
+      { "file": "src/main.rs", "line": 2, "severity": "error", "code": "E0308", "message": "mismatched types" } ] },
+    { "tool": "cargo", "fixture": "cargo-json.txt", "command": "cargo build --message-format=json", "root": "/tmp/corp/w/rs", "expected": [
+      { "file": "src/main.rs", "line": 4, "severity": "error", "code": "E0425", "message": "cannot find value `y` in this scope" },
+      { "file": "src/main.rs", "line": 2, "severity": "error", "code": "E0308", "message": "mismatched types" } ] },
+    { "tool": "docker", "fixture": "docker-parse.txt", "command": "docker build .", "expected": [
+      { "file": "Dockerfile", "line": 3, "severity": "error", "message": "unknown instruction: RUNN" } ] },
+    { "tool": "docker", "fixture": "docker-run.txt", "command": "docker build --progress=plain .", "expected": [
+      { "file": "Dockerfile", "line": 3, "severity": "error", "message": "did not complete successfully: exit code: 3" } ] }
+  ]
+}

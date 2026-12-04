@@ -123,4 +123,47 @@ export const MIGRATIONS: string[] = [
   CREATE TRIGGER tool_call_checkpoint_required BEFORE INSERT ON tool_calls WHEN NEW.checkpoint IS NULL
     BEGIN SELECT RAISE(ABORT, 'tool call requires checkpoint'); END;
   `,
+  /* v10: R1.3 durable activity ancestry and M1 single-workspace write leases. */ `
+  ALTER TABLE agents ADD COLUMN parent TEXT;
+  ALTER TABLE agents ADD COLUMN parent_call TEXT;
+  ALTER TABLE agents ADD COLUMN started_at TEXT;
+  ALTER TABLE agents ADD COLUMN ended_at TEXT;
+  ALTER TABLE steps ADD COLUMN detail_json TEXT;
+  CREATE TABLE activity_leases (
+    id TEXT PRIMARY KEY, ws TEXT NOT NULL, task TEXT NOT NULL, holder TEXT NOT NULL, tool_call TEXT NOT NULL,
+    globs_json TEXT NOT NULL, mode TEXT NOT NULL, state TEXT NOT NULL, acquired_at TEXT NOT NULL,
+    heartbeat TEXT NOT NULL, expires_at TEXT NOT NULL, released_at TEXT
+  );
+  CREATE UNIQUE INDEX activity_lease_workspace ON activity_leases(ws) WHERE state = 'held';
+  CREATE INDEX activity_leases_task ON activity_leases(task);
+  `,
+  /* v11: R1.9 per-tool egress allowlists (F-SBX-3); tool '' = the whole workspace, 'mcp:<server>' = that tool only. */ `
+  CREATE TABLE egress_allow_v11 (ws TEXT NOT NULL, tool TEXT NOT NULL DEFAULT '', host TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (ws, tool, host));
+  INSERT INTO egress_allow_v11 (ws, tool, host, at) SELECT ws, '', host, at FROM egress_allow;
+  DROP TABLE egress_allow;
+  ALTER TABLE egress_allow_v11 RENAME TO egress_allow;
+  `,
+  /* v12: R1.13 semantic chunk vectors (F-IDX-6, §12.3). Vectors live in idx_embeddings keyed by sha256(model + chunk text); this maps chunks to them per model, so models coexist and a model change re-embeds lazily. */ `
+  CREATE TABLE idx_sem_vectors (ws TEXT NOT NULL, path TEXT NOT NULL, start_line INTEGER NOT NULL, end_line INTEGER NOT NULL, symbol TEXT NOT NULL, model TEXT NOT NULL, hash TEXT NOT NULL);
+  CREATE INDEX idx_sem_vectors_path ON idx_sem_vectors(ws, path, model);
+  `,
+  /* v13: R1.27 terminal history (F-TRM-1, §19.2). One row per finished shell command, FTS over command + output tail. */ `
+  CREATE TABLE term_commands (
+    id INTEGER PRIMARY KEY, ws TEXT NOT NULL, terminal TEXT NOT NULL, kind TEXT NOT NULL, label TEXT NOT NULL,
+    command TEXT NOT NULL, exit_code INTEGER, cwd TEXT, started_at TEXT NOT NULL, ended_at TEXT NOT NULL, output TEXT NOT NULL
+  );
+  CREATE INDEX term_commands_ws ON term_commands(ws, id);
+  CREATE VIRTUAL TABLE term_fts USING fts5(command, output, content = 'term_commands', content_rowid = 'id', tokenize = 'unicode61');
+  CREATE TRIGGER term_commands_ai AFTER INSERT ON term_commands BEGIN
+    INSERT INTO term_fts(rowid, command, output) VALUES (NEW.id, NEW.command, NEW.output);
+  END;
+  `,
+  /* v14: R1.29 shadow git checkpoints (F-GIT-2, §20.3): the shadow.git commit holding the step's pre-images. */ `
+  ALTER TABLE checkpoints ADD COLUMN shadow_commit TEXT;
+  `,
+  /* v15: R1.33 session and org budgets (FR-32, F-TOK-2, §29.6): ledger rows carry the Engine session; budgets record who set them. */ `
+  ALTER TABLE ledger_entries ADD COLUMN session TEXT;
+  CREATE INDEX ledger_session ON ledger_entries(session);
+  ALTER TABLE budgets ADD COLUMN source TEXT NOT NULL DEFAULT 'user';
+  `,
 ];

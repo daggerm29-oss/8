@@ -1,33 +1,64 @@
 name: bench-ref
 
 on:
-  schedule:
-    - cron: '19 3 * * *'
   workflow_dispatch:
-  pull_request:
-    types: [labeled, synchronize]
 
 permissions:
   contents: read
 
+concurrency:
+  group: bench-ref-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  bench-ref:
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'perf')
-    runs-on: [self-hosted, helix-reference]
-    timeout-minutes: 60
+  gate-tests:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node scripts/quiet.mjs 'node --test bench/test/gate.test.mjs'
+
+  bench-ref:
+    needs: gate-tests
+    runs-on: [self-hosted, helix-reference]
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - run: node scripts/quiet.mjs 'pnpm install --frozen-lockfile'
+      - name: Package the desktop workbench for PERF-1 and PERF-2
+        run: node scripts/quiet.mjs --timeout 600 'pnpm --filter @helix/desktop run setup && pnpm --filter @helix/desktop run package:dir'
+      - name: Bootstrap missing baseline on verified hardware
+        if: hashFiles('bench/baseline-reference.json') == ''
+        run: |
+          node bench/run.mjs --all --hardware reference --update-baseline
+          cp bench/baseline-reference.json bench/results/baseline-reference.json
+          echo 'Commit the retained baseline before running independent acceptance.' >&2
+          exit 1
       - name: Full reference-hardware regression gate (never substitute synthetic results)
-        run: node bench/run.mjs --all
+        # The helix-reference runner exports HELIX_REFERENCE_HARDWARE=1 in its service environment; hosted runners never do.
+        run: node bench/run.mjs --all --hardware reference
+      - name: G1.4 absolute budgets on reference hardware
+        run: node bench/run.mjs --all --hardware reference --enforce-budgets
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: reference-benchmarks
           path: bench/results/
-          if-no-files-found: warn
+          if-no-files-found: error

@@ -5,9 +5,20 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { WebSocket } from 'ws';
 import { Methods, PROTOCOL_VERSION, RpcPeer } from '@helix/protocol';
+import { GeminiAdapter } from '@helix/provider-gemini';
+import { OpenAIAdapter } from '@helix/provider-openai';
 import { Engine, wsTransport } from '../src/engine.ts';
 
 const SECRET = 'AIzaKeychainTestSecret-7f3a9c';
+const BAD_KEY = 'AIzaRejectedByProvider';
+
+/** Offline Gemini models endpoint: accepts every key except BAD_KEY, which it rejects like the real API. */
+const keyCheckFetch: typeof fetch = async (_url, init) => {
+  const key = new Headers(init?.headers).get('x-goog-api-key');
+  if (key === BAD_KEY) return new Response(JSON.stringify({ error: { code: 400, status: 'INVALID_ARGUMENT', message: 'API key not valid. Please pass a valid API key.', details: [{ reason: 'API_KEY_INVALID' }] } }), { status: 400 });
+  return new Response(JSON.stringify({ models: [] }), { status: 200 });
+};
+const adapters = () => [new GeminiAdapter({ fetch: keyCheckFetch }), new OpenAIAdapter()];
 
 /** Fake libsecret `secret-tool`: JSON-file store, logs its argv so the test can prove the secret never travels there. */
 function shim(dir: string): void {
@@ -58,7 +69,7 @@ test('provider keys live in the OS keychain, never in Helix storage (F-AUTH-1)',
   const shimDir = mkdtempSync(join(tmpdir(), 'helix-shim-'));
   shim(shimDir);
   const env = { PATH: `${shimDir}:${dirname(process.execPath)}`, SHIM_STORE: join(shimDir, 'store.json'), SHIM_LOG: join(shimDir, 'argv.log') };
-  const opts = { home, recover: false, mcp: false, indexing: false } as const;
+  const opts = { home, recover: false, mcp: false, indexing: false, get adapters() { return adapters(); } };
 
   const first = new Engine({ ...opts, env });
   const { peer, sock } = await connect(first);
@@ -66,6 +77,8 @@ test('provider keys live in the OS keychain, never in Helix storage (F-AUTH-1)',
     assert.deepEqual(await peer.request(Methods.vaultStatus, {}), { keychain: 'libsecret', providers: [{ id: 'gemini', source: null }, { id: 'openai', source: null }] });
     await assert.rejects(peer.request(Methods.vaultSetKey, { provider: 'acme', key: 'x' }), /unknown provider/);
     await assert.rejects(peer.request(Methods.vaultSetKey, { provider: 'gemini', key: '  ' }), /non-empty/);
+    await assert.rejects(peer.request(Methods.vaultSetKey, { provider: 'gemini', key: BAD_KEY }), /invalid Gemini API key/);
+    assert.equal(first.vault.keySource('gemini'), null, 'a rejected key is never stored');
     const set = await peer.request(Methods.vaultSetKey, { provider: 'gemini', key: SECRET });
     assert.deepEqual(set, { ok: true, provider: 'gemini', source: 'keychain' });
     assert.ok(!JSON.stringify(await peer.request(Methods.vaultStatus, {})).includes(SECRET), 'status never returns the key');

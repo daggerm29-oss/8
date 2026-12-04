@@ -1,0 +1,28 @@
+▲ Next.js 16.5.0 (Turbopack)
+  Applying modifyConfig from v0-preview
+✓ Running next.config took 16ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 1160ms
+  Running TypeScript ...
+
+  We detected TypeScript in your project and reconfigured your tsconfig.json file for you.
+  The following suggested values were added to your tsconfig.json. These values can be changed to fit your project's needs:
+
+  	- target was set to ES2017 (For top-level `await`. Note: Next.js only polyfills for the esmodules target.)
+  	- allowJs was set to true
+  	- incremental was set to true
+  	- include was updated to add '.next/types/**/*.ts'
+  	- include was updated to add '.next/dev/types/**/*.ts'
+  	- plugins was updated to add { name: 'next' }
+  	- exclude was set to ['node_modules']
+
+  The following mandatory changes were made to your tsconfig.json:
+
+  	- resolveJsonModule was set to true (to match webpack resolution)
+  	- isolatedModules was set to true (requirement for SWC / Babel)
+  	- jsx was set to react-jsx (next.js uses the React automatic runtime)
+
+app/page.tsx(2,9): error TS2322: Type 'string' is not assignable to type 'number'.
+Failed to type check.
+

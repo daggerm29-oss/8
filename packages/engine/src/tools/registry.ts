@@ -1,20 +1,31 @@
 import type { EnvironmentSnapshot, NetEvent } from '../preview/browser.ts';
+import type { ActionResult, BrowserAction } from '../preview/session.ts';
+import type { Embedder } from '../index/embedders.ts';
+import type { Ledger } from '../models/ledger.ts';
 import type { Provenance } from '@helix/protocol';
 import type { JsonSchema, ToolSpec } from '@helix/protocol';
 import type { LocalSandbox } from '../sandbox/sandbox.ts';
 import type { WorkspaceIndex } from '../index/index.ts';
 import type { SpanRunner } from '../obs/tracing.ts';
+import type { Changeset } from '../workspace/changeset.ts';
 
 export interface ToolContext {
   sandbox: LocalSandbox;
   signal: AbortSignal;
   index?: WorkspaceIndex;
+  /** Semantic embedder for query vectors (F-IDX-6); absent = lexical retrieval only. */
+  embedder?: Embedder;
+  /** Records embedding calls as `embedder` ledger rows. */
+  ledger?: Pick<Ledger, 'record'>;
+  taskId?: string;
   /** Runs a unit of work inside a trace span (§26.1); absent when the caller is not traced. */
   trace?: SpanRunner;
   /** Persist a task artifact (plan, report); returns the artifact id (§5.6). */
   submitArtifact?: (kind: string, title: string, data: unknown) => string;
   /** Called with the previous content (null = new file) before any write, for checkpoints (§20.3). */
   beforeWrite?: (absPath: string, previous: string | null) => void;
+  /** The task's atomic changeset (FR-13); file tools record create/edit/rename/delete into it when present. */
+  changeset?: Changeset;
   /** Start (or reuse) the workspace dev server (F-PRV-1); resolves once it answers HTTP. */
   startDevServer?: () => Promise<{ url: string; command: string; port: number }>;
   /** Run the read-only explore subagent (F-ORC-1) on a question; resolves to its short summary. */
@@ -23,7 +34,10 @@ export interface ToolContext {
   previewBrowser?: {
     screenshot: (path?: string) => Promise<PreviewCapture & { path: string; bytes: number }>;
     console: (path?: string) => Promise<PreviewCapture>;
-    snapshot: (path?: string) => Promise<EnvironmentSnapshot>;
+    /** `current` snapshots the page as it is now (after actions) instead of loading `path`. */
+    snapshot: (path?: string, opts?: { current?: boolean; visual?: boolean }) => Promise<EnvironmentSnapshot>;
+    /** Automation tools on the current page (F-PRV-5, §18.5); navigation targets stay on the dev server. */
+    act: (action: BrowserAction) => Promise<ActionResult>;
   };
 }
 
@@ -50,6 +64,8 @@ export interface ToolOutput {
 
 export interface Tool {
   spec: ToolSpec;
+  /** LLM use (§29.2 operation catalog): every built-in declares it; MCP tools leave it unset. */
+  llm?: 'none' | 'small' | 'routed';
   run(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutput>;
 }
 
@@ -118,6 +134,10 @@ export class ToolRegistry {
 
   has(name: string): boolean {
     return this.tools.has(name);
+  }
+
+  llmOf(name: string): Tool['llm'] {
+    return this.tools.get(name)?.llm;
   }
 
   async run(name: string, args: unknown, ctx: ToolContext): Promise<ToolOutput> {

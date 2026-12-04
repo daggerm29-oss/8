@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import { startFakeProvider } from '@helix/provider-conformance';
 import { Engine } from '../src/engine.ts';
-import { McpManager, activatedTools, globMatch, searchTools, toolPermitted } from '../src/mcp/manager.ts';
+import { McpManager, activatedTools, globMatch, searchTools, toolPermitted, wrapUntrusted } from '../src/mcp/manager.ts';
 import { ToolRegistry } from '../src/tools/registry.ts';
 import { classify, evaluate } from '../src/policy/policy.ts';
 
@@ -95,9 +95,10 @@ test('streamable HTTP transport: session id, SSE responses, filters, alwaysAllow
     assert.ok(!registry.has('mcp__gh__delete_repo'), 'denied tools are never registered');
 
     const out = await registry.run('mcp__gh__create_issue', { title: 'bug' }, { signal: new AbortController().signal } as never);
-    assert.equal(out.content, 'create_issue:{"title":"bug"}', 'response found after a notification and a server request in the SSE stream');
+    assert.equal(out.content, wrapUntrusted('create_issue:{"title":"bug"}', 'mcp:gh/create_issue'), 'response found after a notification and a server request in the SSE stream');
     assert.ok(srv.log.some((l) => l.rpc === 'response:srv-1'), 'server→client request answered');
-    const after = srv.log.filter((l) => l.rpc && l.rpc !== 'initialize');
+    assert.deepEqual(srv.log.slice(0, 2).map(l => l.rpc), ['server/discover', 'initialize']);
+    const after = srv.log.slice(2).filter(l => l.rpc);
     assert.ok(after.every((l) => l.session === 'sess-123' && l.protocol && l.auth === 'Bearer t0k'), 'session, protocol version and auth header on every later request');
 
     assert.equal(classify('mcp__gh__get_issue', {}).actionClass, 'read');
@@ -141,7 +142,7 @@ test('tool search: MCP tools hidden above the threshold, activated by tool_searc
   writeFileSync(join(repo, 'src/a.js'), 'export const a = 1;\n');
   const engine = new Engine({
     home, env: { GEMINI_API_KEY: fake.apiKey, HELIX_GEMINI_BASE_URL: fake.url }, indexing: false, retry: { baseDelayMs: 1, maxDelayMs: 2 },
-    mcpServers: { fake: { command: process.execPath, args: [SERVER], trust: 'trusted' } }, mcpToolSearchThreshold: 2,
+    mcpServers: { fake: { command: process.execPath, args: ['--input-type=module', '-e', readFileSync(SERVER, 'utf8')], trust: 'trusted' } }, mcpToolSearchThreshold: 2,
   });
   try {
     await engine.mcpReady;
@@ -154,7 +155,7 @@ test('tool search: MCP tools hidden above the threshold, activated by tool_searc
     assert.ok(seen[1].includes('mcp__fake__echo') && !seen[1].includes('mcp__fake__record'), 'turn 2: only the matched tools activated');
     const transcript = engine.runtime.transcript(t.id) as Array<{ parts: Array<{ type: string; name?: string; content?: string }> }>;
     const echo = transcript.flatMap((m) => m.parts).find((p) => p.type === 'tool_result' && p.name === 'mcp__fake__echo');
-    assert.equal(echo?.content, 'echo: via search');
+    assert.equal(echo?.content, wrapUntrusted('echo: via search', 'mcp:fake/echo'));
   } finally {
     await engine.close();
     await fake.close();
