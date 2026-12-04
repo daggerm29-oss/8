@@ -15,7 +15,7 @@
 
 > These are **checklist completion** numbers (ticked items with recorded evidence ÷ all items). They are not a measure of product quality or release readiness; human launch gates in `docs/roadmap.md` are not counted.
 
-**Overall checklist completion: 53%** (107/202 roadmap items)  
+**Overall checklist completion: 53%** (108/202 roadmap items)  
 **Current milestone:** M1 MVP, grounded single agent  
 **Next task:** R1.8b Hard disk quota on `local-container` (F-SBX-5) [§16.4]
 
@@ -24,7 +24,7 @@
 | Milestone | Progress | Items | Status |
 | --- | --- | --- | --- |
 | M0 Foundations | ██████████ 96% | 22/23 | Unfinished (execution postponed) |
-| M1 MVP, grounded single agent | ███████░░░ 74% | 63/85 | In progress |
+| M1 MVP, grounded single agent | ████████░░ 75% | 64/85 | In progress |
 | M2 Precision and efficiency | █████░░░░░ 45% | 22/49 | Partly built early |
 | M3 Parallel and background | ░░░░░░░░░░ 0% | 0/20 | Not started |
 | M4 Team and ecosystem | ░░░░░░░░░░ 0% | 0/16 | Not started |
@@ -34,12 +34,11 @@
 
 ## Current task notes (overwrite when the task changes)
 
-- RESUME HERE: R1.36 Dependency gate v0 coverage — read CURRENT_TASK.md Task 2. CI #388 browser failures (F-PRV-5): same code/image passed at 84db63b, so intermittent; 36e6f20 now puts Chrome exit status + stderr tail in the error — read the next failing CI log before changing containment.
-- R1.35 done at c7658c2 (gemini 4/4: image/file IR parts → inlineData, `validateKey` on `vault.setKey`, `GEMINI_RETIRED` hiding + hint, `cachedContents` only when the IR marks a cache breakpoint — runtime breakpoints are R2.11).
-- R1.34 done at 2f6d3ec (deterministic-first 2/2; `Tool.llm` on every built-in, catalog in `tools/deterministic.ts`).
-- R1.33 done at 66af51e (budgets 5/5: session = Engine id on ledger rows, org = `policy.json budgets.org`, monthly; hard limit → task `paused` + `budget.paused` ask).
-- R1.32 done at 48027d5 (mcp-trust 2/2; MCP/egress/sandbox regressions 51/51). CI Next fixture fix at 244a7d3 (pinned TS devDeps; Next no longer auto-installs).
-- R1.15 still requires HTS-lite and a live run. Project settings show `GEMINI_API`; this does not establish GitHub Actions access or quota. Keep PR #23 draft and PR #19 parked.
+- RESUME HERE: R1.38 Performance harness — `bench/` does not exist yet; start with the 1M LOC fixture generator `bench/fixture.mjs`, then `bench/run.mjs --all` (p95 per PERF-1…13, ±10% gate vs `bench/baseline.json`). A-ref: reference numbers need the self-hosted `helix-reference` runner.
+- R1.37 done at 537cf71 (CI `ci-macos` macos-15 arm64 + macos-15-intel x64: sandbox Seatbelt + real Keychain 8/8 each, `HELIX_REQUIRE_SEATBELT=1` turns a Seatbelt skip into a failure). macOS container-VM backend not run (gap on NFR-6/SEC-2).
+- R1.36 done at 6fa8a05. CI #402: Engine suite passed, CLI cancelled, Electron/E2E/hardening/red-team skipped — not a full green run.
+- Dashboard "Next task" = first unchecked (R1.8b), but R1.8b/R1.15/R1.21/R1.25 are blocked (runner/keys); next-task.mjs skips them in order (decisions.md 2026-12-04).
+- R1.15 still requires HTS-lite and a live run. Vercel `GEMINI_API` ≠ GitHub Actions secret. Keep PR #23 draft and PR #19 parked.
 
 ## Ideas parking lot (one line each, max 15 — do not implement)
 
