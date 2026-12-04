@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // R1.38 Performance harness (NFR-1, PERF-1…13; architecture §28.5; plan §15.7).
-// Run: node bench/run.mjs --all [--hardware reference|local] [--loc 1000000] [--update-baseline]
+// Run: node bench/run.mjs --all [--hardware reference|local] [--loc 1000000] [--enforce-budgets] [--update-baseline]
 // Writes bench/results/<stamp>-<hardware>.{json,md} and bench/results/latest-<hardware>.md. Exit 1 when the gate fails.
 // `--hardware reference` refuses to run unless HELIX_REFERENCE_HARDWARE=1 (set only on the self-hosted reference runner),
 // so non-reference numbers are never recorded as reference results. Missing metrics fail the gate; nothing is synthesized.
@@ -20,12 +20,14 @@ const { values } = parseArgs({
     hardware: { type: 'string', default: 'local' },
     loc: { type: 'string', default: '1000000' },
     'update-baseline': { type: 'boolean', default: false },
+    // G1.4 uses this explicit flag; the gate enforces budgets on every run.
+    'enforce-budgets': { type: 'boolean', default: false },
     tolerance: { type: 'string', default: '0.10' },
   },
 });
 
 if (!values.all) {
-  console.error('usage: node bench/run.mjs --all [--hardware reference|local] [--loc N] [--update-baseline]');
+  console.error('usage: node bench/run.mjs --all [--hardware reference|local] [--loc N] [--enforce-budgets] [--update-baseline]');
   process.exit(2);
 }
 const hardware = values.hardware;
