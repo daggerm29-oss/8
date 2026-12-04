@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BUDGETS, gate, p95 } from '../lib.mjs';
+import { BUDGETS, gate, p95, validEvidence, compatibleBaseline } from '../lib.mjs';
 
 const all = (v) => Object.fromEntries(Object.keys(BUDGETS).map((id) => [id, { p95: v(id) }]));
 const half = (id) => BUDGETS[id].budget / 2;
@@ -45,4 +45,34 @@ test('gate fails over budget and on any unmeasured metric', () => {
   const r = gate(missing, null);
   assert.equal(r.ok, false);
   assert.equal(r.rows.find((x) => x.id === 'PERF-13').reason, 'not measured');
+});
+
+test('zero, negative, nonfinite and nonnumeric measurements fail', () => {
+  for (const value of [0, -1, Infinity, NaN, '5', null]) {
+    assert.equal(gate(all(() => value), null).ok, false);
+  }
+  const results = all(half);
+  results['PERF-2'].error = 'child failed after sampling';
+  assert.equal(gate(results, null).ok, false);
+});
+
+test('valid evidence reproduces the measured p95 from repeated samples', () => {
+  const metric = { n: 3, samples: [1, 2, 5], p95: 5 };
+  assert.equal(validEvidence(metric), true);
+  for (const bad of [{ n: 5 }, { samples: [5] }, { p95: 2 }, { samples: [-1, 3, 5] }]) {
+    assert.equal(validEvidence({ ...metric, ...bad }), false);
+  }
+});
+
+test('baseline is tied to machine, software, fixture and measured samples', () => {
+  const host = { cpu: 'test CPU', runner: 'fixture', storage: ['test disk'], node: 'test version' };
+  const fixture = { version: 1, loc: 1001616, files: 5051 };
+  const metrics = Object.fromEntries(Object.keys(BUDGETS).map((id) => [id, { n: 2, samples: [1, 2], p95: 2 }]));
+  const base = { hardware: 'reference', commit: 'a'.repeat(40), host, fixture, metrics };
+  assert.equal(compatibleBaseline(base, host, fixture), true);
+  assert.equal(compatibleBaseline(base, { ...host, storage: ['different'] }, fixture), false);
+  assert.equal(compatibleBaseline(base, host, { ...fixture, version: 2 }), false);
+  assert.equal(compatibleBaseline({ ...base, commit: 'unknown' }, host, fixture), false);
+  delete metrics['PERF-9-cold'];
+  assert.equal(compatibleBaseline(base, host, fixture), false);
 });
