@@ -79,6 +79,10 @@ try {
     const page = await app.firstWindow();
     await page.waitForFunction(interactive, null, { polling: 'raf', timeout: 60_000 });
     const dt = performance.now() - t0;
+    if (!await app.evaluate(({ app }) => app.isPackaged)) {
+      await closeApp(app);
+      throw new Error('PERF-1 requires packaged Electron');
+    }
     if (i > 0) cold.push(dt);
     console.error(`[bench] PERF-1 launch ${i}: ${dt.toFixed(0)} ms`);
     if (i === COLD_LAUNCHES - 1) { launched = app; break; }
