@@ -191,6 +191,7 @@ export class TaskRuntime {
     return next;
   }
 
+  private readonly budgetPauses = new Map<string, BudgetExceededError>();
   private readonly pauses = new Map<string, { ready: Promise<void>; acknowledge(): void; wait: Promise<void>; release(): void; previous: TaskStatus }>();
   private readonly unsubscribeActivity: () => void;
 
@@ -347,9 +348,21 @@ export class TaskRuntime {
     return this.summary(id);
   }
 
+  /** The `stop` option of a `budget.paused` ask (F-TOK-2): the user ends the task instead of raising the budget or downshifting. */
+  budgetStop(id: string): TaskSummary {
+    const row = this.row(id);
+    const error = this.budgetPauses.get(id);
+    if (!error || row.status !== 'paused') throw new Error(`task ${id} is not paused on a budget limit`);
+    this.budgetPauses.delete(id);
+    this.setStatus(id, 'failed', { error: `${error.name}: ${error.message}` });
+    this.publish(id, row.ws, 'budget.stopped', { scope: error.scope, budgetId: error.budgetId, reason: error.reason, by: 'user' }, 'audit');
+    return this.summary(id);
+  }
+
   resume(id: string): TaskSummary {
     const row = this.row(id);
     if (TERMINAL.includes(row.status)) throw new Error(`task ${id} is ${row.status}`);
+    this.budgetPauses.delete(id);
     const pause = this.pauses.get(id);
     this.pauses.delete(id);
     pause?.acknowledge();
@@ -611,6 +624,7 @@ export class TaskRuntime {
         if (error instanceof BudgetExceededError) {
           // F-TOK-2: a hard limit pauses and asks; it never fails or silently continues.
           this.setStatus(id, 'paused');
+          this.budgetPauses.set(id, error);
           this.publish(id, r.ws, 'budget.paused', { scope: error.scope, budgetId: error.budgetId, reason: error.reason, options: ['raise_budget', 'downshift_model', 'stop'] }, 'audit');
           return;
         }

@@ -129,7 +129,15 @@ async function runAndWait(peer: RpcPeer, summary: TaskSummary, opts: { quiet: bo
     process.stderr.write(`helix task ${summary.id} · ${summary.provider}/${summary.model} · ${summary.workspacePath}\n`);
     (follower ?? eventFollower(peer)).follow(summary.id);
   }
-  const final = await peer.request<TaskSummary & { ledger: { calls: number; inputTokens: number; outputTokens: number; costUsd: number } }>(Methods.taskWait, { id: summary.id });
+  // F-TOK-2 pauses and asks on a hard budget limit; a headless run has nobody to ask, so it picks the offered `stop` option (exit 3).
+  const stopOnBudget = () => peer.request(Methods.taskBudgetStop, { id: summary.id }).catch(() => undefined);
+  const unsubscribe = peer.onNotification(Notifications.event, (params) => {
+    const e = params as HelixEvent;
+    if (e.task === summary.id && e.topic === 'budget.paused') void stopOnBudget();
+  });
+  const current = await peer.request<TaskSummary>(Methods.taskGet, { id: summary.id });
+  if (current.status === 'paused') await stopOnBudget();
+  const final = await peer.request<TaskSummary & { ledger: { calls: number; inputTokens: number; outputTokens: number; costUsd: number } }>(Methods.taskWait, { id: summary.id }).finally(unsubscribe);
   if (opts.json) process.stdout.write(`${JSON.stringify(final, null, 2)}\n`);
   else {
     process.stdout.write(`${final.status === 'done' ? final.result : `Task ${final.status}: ${final.error ?? ''}`}\n`);
@@ -214,7 +222,7 @@ export async function main(argv: string[]): Promise<number> {
     if (values[key] !== undefined && (!Number.isFinite(Number(values[key])) || Number(values[key]) < 0 || (key === 'max-steps' && (!Number.isSafeInteger(Number(values[key])) || Number(values[key]) === 0)))) throw new Error(`invalid --${key}`);
   }
   const opts = { quiet: Boolean(values.quiet), json: Boolean(values.json) };
-  const { peer, stop } = await connect(opts.quiet ? [] : ['task.*', 'agent.*', 'tool.*', 'verify.*', 'approval.*', 'context.*', 'artifact.*', 'model.fallback']);
+  const { peer, stop } = await connect(opts.quiet ? ['budget.paused'] : ['task.*', 'agent.*', 'tool.*', 'verify.*', 'approval.*', 'context.*', 'artifact.*', 'model.fallback', 'budget.paused']);
   const follower = opts.quiet ? undefined : eventFollower(peer);
   try {
     if (values.prompt || fileTask) {

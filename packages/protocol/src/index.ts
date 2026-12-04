@@ -109,6 +109,7 @@ export const Methods = {
   taskFork: 'task.fork',
   taskSetModel: 'task.setModel',
   taskCancel: 'task.cancel',
+  taskBudgetStop: 'task.budgetStop',
   taskGet: 'task.get',
   taskList: 'task.list',
   taskWait: 'task.wait',

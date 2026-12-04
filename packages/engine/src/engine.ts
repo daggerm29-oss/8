@@ -284,6 +284,7 @@ export class Engine {
     peer.handle(Methods.taskFork, guard<{ task: string; checkpoint: string; goal?: string; title?: string; provider?: string; model?: string; start?: boolean }>((p) => this.runtime.fork(p.task, p.checkpoint, p)));
     peer.handle(Methods.taskSetModel, guard<{ id: string; provider: string; model: string }>((p) => this.runtime.setModel(p.id, p)));
     peer.handle(Methods.taskCancel, guard<{ id: string }>((p) => this.runtime.cancel(p.id)));
+    peer.handle(Methods.taskBudgetStop, guard<{ id: string }>((p) => this.runtime.budgetStop(p.id)));
     peer.handle(Methods.taskGet, guard<{ id: string }>((p) => this.runtime.summary(p.id)));
     peer.handle(Methods.taskList, guard<{ limit?: number }>((p) => this.runtime.list(p.limit)));
     peer.handle(Methods.taskWait, guard<{ id: string; timeoutMs?: number }>((p) => this.runtime.wait(p.id, p.timeoutMs)));
