@@ -49,6 +49,12 @@ if (!Number.isFinite(tolerance) || tolerance < 0 || (reference && tolerance !== 
   process.exit(2);
 }
 
+let commit = 'unknown';
+try { commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: here, encoding: 'utf8' }).trim(); } catch { /* not a checkout */ }
+if (reference && !/^[a-f0-9]{40}$/.test(commit)) throw Error('Reference measurement requires a commit SHA');
+if (reference && execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: here, encoding: 'utf8' }).trim()) {
+  throw Error('Reference measurement requires a clean tracked checkout');
+}
 const host = inspectHost(reference);
 const scratch = mkdtempSync(join(tmpdir(), 'helix-run-'));
 process.on('exit', () => rmSync(scratch, { recursive: true, force: true }));
@@ -66,7 +72,7 @@ const groups = [
 ];
 for (const [script, ...args] of groups) {
   const child = spawnSync(process.execPath, ['--expose-gc', '--disable-warning=ExperimentalWarning', join(here, 'metrics', script), ...args], {
-    encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], timeout: 30 * 60_000, maxBuffer: 64 * 1024 * 1024,
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], timeout: 60 * 60_000, maxBuffer: 64 * 1024 * 1024,
   });
   const last = (child.stdout ?? '').trim().split('\n').pop() ?? '';
   try {
@@ -89,9 +95,6 @@ for (const metric of Object.values(results)) {
 }
 const verdict = gate(results, baseline, { tolerance, requireAll: true, requireBaseline: reference && !values['update-baseline'] });
 
-let commit = 'unknown';
-try { commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: here, encoding: 'utf8' }).trim(); } catch { /* not a checkout */ }
-if (reference && !/^[a-f0-9]{40}$/.test(commit)) throw Error('Reference measurement requires a commit SHA');
 const report = {
   when: new Date().toISOString(),
   hardware,
