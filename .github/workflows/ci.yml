@@ -76,6 +76,8 @@ jobs:
         run: node --test packages/engine/test/core.test.ts
       - name: Provider conformance (no live credentials)
         run: pnpm --filter @helix/provider-conformance test
+      - name: PERF regression gate logic (R1.38)
+        run: node --test bench/test/gate.test.mjs
       - name: Agent exit and restart regressions (fail fast)
         timeout-minutes: 3
         working-directory: packages/engine

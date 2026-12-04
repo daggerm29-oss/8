@@ -45,14 +45,21 @@ const fixture = ensureFixture(loc);
 console.error(`[bench] fixture ${fixture.dir}: ${fixture.loc} LOC, ${fixture.files} modules`);
 
 const results = {};
-const child = spawnSync(process.execPath, ['--expose-gc', '--disable-warning=ExperimentalWarning', join(here, 'metrics', 'engine.ts'), fixture.dir, String(fixture.files)], {
-  encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], timeout: 30 * 60_000, maxBuffer: 64 * 1024 * 1024,
-});
-const last = (child.stdout ?? '').trim().split('\n').pop() ?? '';
-try {
-  Object.assign(results, JSON.parse(last));
-} catch {
-  console.error(`[bench] engine metrics child failed (exit ${child.status}, signal ${child.signal})`);
+// Each metric group runs in its own process so memory and event-loop load never leak between groups.
+const groups = [
+  ['engine.ts', fixture.dir, String(fixture.files)],
+  ['stream.ts'],
+];
+for (const [script, ...args] of groups) {
+  const child = spawnSync(process.execPath, ['--expose-gc', '--disable-warning=ExperimentalWarning', join(here, 'metrics', script), ...args], {
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], timeout: 30 * 60_000, maxBuffer: 64 * 1024 * 1024,
+  });
+  const last = (child.stdout ?? '').trim().split('\n').pop() ?? '';
+  try {
+    Object.assign(results, JSON.parse(last));
+  } catch {
+    console.error(`[bench] ${script} failed (exit ${child.status}, signal ${child.signal})`);
+  }
 }
 
 for (const id of Object.keys(BUDGETS)) if (!results[id]) results[id] = { error: 'not measured: no harness wired for this metric yet' };

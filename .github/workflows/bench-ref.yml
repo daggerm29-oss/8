@@ -24,7 +24,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Full reference-hardware regression gate (never substitute synthetic results)
-        run: node bench/run.mjs --all
+        # The helix-reference runner exports HELIX_REFERENCE_HARDWARE=1 in its service environment; hosted runners never do.
+        run: node bench/run.mjs --all --hardware reference
       - if: always()
         uses: actions/upload-artifact@v4
         with:
