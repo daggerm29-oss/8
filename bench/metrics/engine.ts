@@ -62,7 +62,8 @@ await metric('PERF-5', () => sample(async (i) => {
 }, { n: 40 }));
 
 await metric('PERF-8', () => sample(async (i) => {
-  index.impact(mod(pick(i + 1)), {});
+  const impact = index.impact(mod(pick(i + 1)), {});
+  if (impact.kind !== 'file' || !impact.definitions.length) throw new Error('missing indexed impact target');
 }, { n: 30 }));
 
 await metric('PERF-7', async () => {
@@ -87,13 +88,20 @@ await metric('PERF-7', async () => {
 });
 
 let sbx: LocalSandbox | null = null;
-await metric('PERF-9-cold', () => sample(async (i) => {
-  const s = new LocalSandbox(`sbx_bench_cold_${i}`, dir);
-  try {
-    const r = await s.exec('true');
-    if (r.exitCode !== 0) throw new Error(`exec exit ${r.exitCode}`);
-  } finally { s.destroy(); }
-}, { n: 5, warmup: 1 }));
+await metric('PERF-9-cold', async () => {
+  const samples: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    const start = performance.now();
+    const sandbox = new LocalSandbox('sbx_bench_cold_' + i, dir);
+    try {
+      const result = await sandbox.exec('true');
+      const elapsed = performance.now() - start;
+      if (result.exitCode !== 0) throw new Error('sandbox command failed');
+      if (i > 0) samples.push(elapsed);
+    } finally { sandbox.destroy(); }
+  }
+  return samples;
+});
 
 await metric('PERF-9', async () => {
   sbx = new LocalSandbox('sbx_bench_warm', dir);
@@ -127,8 +135,8 @@ await metric('PERF-11', async () => {
   const shas: string[] = [];
   let parent: string | null = null;
   for (let r = 0; r < 12; r++) {
-    const content = paths.map((path) => ({ path, content: readFileSync(join(root, path), 'utf8') }));
     const t0 = performance.now();
+    const content = paths.map((path) => ({ path, content: readFileSync(join(root, path), 'utf8') }));
     parent = shadow.commit(content, { task: 'task_bench', seq: r, checkpoint: `ckpt_${r}`, step: `step_${r}` }, parent);
     create.push(performance.now() - t0);
     shas.push(parent);
