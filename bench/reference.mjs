@@ -34,6 +34,23 @@ export function inspectHost(reference) {
     const parent = disk.match(/Part of Whole:\s+(disk\d+)/)?.[1];
     if (!parent || !inventory.split('\n').some((l) => l.trim() === 'BSD Name: ' + parent)) throw Error('Fixture backing disk missing from NVMe inventory');
     host.storage = disk.match(/Device \/ Media Name:\s+(.+)/)?.[1] || parent;
+  } else if (host.platform === 'win32') {
+    const inventory = JSON.parse(command('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', [
+      "$ErrorActionPreference = 'Stop'",
+      "$chassis = (Get-CimInstance Win32_SystemEnclosure).ChassisTypes",
+      "$cpu = Get-CimInstance Win32_Processor",
+      "$memory = Get-CimInstance Win32_PhysicalMemory",
+      "$disk = Get-Partition -DriveLetter ([IO.Path]::GetPathRoot([IO.Path]::GetTempPath()).Substring(0,1)) | Get-Disk",
+      "$physical = @(Get-PhysicalDisk | Where-Object { $_.DeviceId -eq [string]$disk.Number })",
+      "if ($physical.Count -ne 1) { throw 'Ambiguous physical storage' }",
+      "@{chassis=@($chassis);cores=($cpu | Measure-Object NumberOfCores -Sum).Sum;ram=($memory | Measure-Object Capacity -Sum).Sum;model=(Get-CimInstance Win32_ComputerSystem).Model;bus=[string]$disk.BusType;media=[string]$physical[0].MediaType;storage=$disk.FriendlyName} | ConvertTo-Json -Compress",
+    ].join('; ')]));
+    if (!inventory.chassis.some((type) => [8, 9, 10, 14, 31, 32].includes(type)) ||
+        inventory.bus !== 'NVMe' || inventory.media !== 'SSD') throw Error('Expected laptop with NVMe SSD');
+    host.model = inventory.model;
+    host.cores = inventory.cores;
+    host.memGB = inventory.ram / 2 ** 30;
+    host.storage = inventory.storage;
   } else throw Error('Reference hardware verification unavailable on ' + host.platform);
   if (host.cores !== 8 || host.memGB !== 16 || !(host.arch === 'x64' || (host.arch === 'arm64' && /Apple M/.test(host.cpu)))) {
     throw Error('Expected 8 physical cores, 16 GB, Apple M-class or x64');
