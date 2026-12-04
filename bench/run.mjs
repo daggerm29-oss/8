@@ -40,6 +40,10 @@ if (reference && loc !== 1_000_000) {
   process.exit(2);
 }
 const tolerance = Number(values.tolerance);
+if (!Number.isFinite(tolerance) || tolerance < 0 || (reference && tolerance !== 0.10)) {
+  console.error('[bench] tolerance must be nonnegative; reference runs use exactly 10%');
+  process.exit(2);
+}
 
 const fixture = ensureFixture(loc);
 console.error(`[bench] fixture ${fixture.dir}: ${fixture.loc} LOC, ${fixture.files} modules`);
@@ -69,7 +73,7 @@ for (const id of Object.keys(BUDGETS)) if (!results[id]) results[id] = { error: 
 
 const baselinePath = join(here, `baseline-${hardware}.json`);
 const baseline = existsSync(baselinePath) ? JSON.parse(readFileSync(baselinePath, 'utf8')) : null;
-const verdict = gate(results, baseline, { tolerance, requireAll: true });
+const verdict = gate(results, baseline, { tolerance, requireAll: true, requireBaseline: reference && !values['update-baseline'] });
 
 let commit = 'unknown';
 try { commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: here, encoding: 'utf8' }).trim(); } catch { /* not a checkout */ }
@@ -92,8 +96,8 @@ writeFileSync(join(dir, `${stamp}-${hardware}.md`), markdown(report));
 writeFileSync(join(dir, `latest-${hardware}.md`), markdown(report));
 
 if (values['update-baseline']) {
-  if (!verdict.rows.every((r) => r.p95 !== null)) {
-    console.error('[bench] baseline not updated: every metric must be measured');
+  if (!verdict.ok || !verdict.rows.every((r) => r.p95 > 0)) {
+    console.error('[bench] baseline not updated: every metric must pass and have a positive measurement');
     process.exit(1);
   }
   const metrics = Object.fromEntries(verdict.rows.map((r) => [r.id, { p95: r.p95 }]));

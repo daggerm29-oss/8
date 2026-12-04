@@ -42,21 +42,22 @@ export const BUDGETS = {
  * Gate: a metric fails when it is missing, over budget, or more than `tolerance` worse than the stored baseline.
  * Returns { ok, rows } where each row is { id, p95, budget, baseline, regression, status, reason }.
  */
-export function gate(results, baseline, { tolerance = 0.10, requireAll = true } = {}) {
+export function gate(results, baseline, { tolerance = 0.10, requireAll = true, requireBaseline = false } = {}) {
   const rows = [];
   for (const [id, spec] of Object.entries(BUDGETS)) {
     const r = results[id];
-    const base = baseline?.metrics?.[id]?.p95;
-    if (!r || !Number.isFinite(r.p95)) {
-      rows.push({ id, p95: null, budget: spec.budget, baseline: base ?? null, regression: null, status: requireAll ? 'fail' : 'skip', reason: r?.error ?? 'not measured' });
+    const candidate = baseline?.metrics?.[id]?.p95;
+    const base = Number.isFinite(candidate) && candidate > 0 ? candidate : null;
+    if (!r || !Number.isFinite(r.p95) || r.p95 < 0) {
+      rows.push({ id, p95: null, budget: spec.budget, baseline: base, regression: null, status: requireAll ? 'fail' : 'skip', reason: r?.error ?? 'not measured' });
       continue;
     }
-    const regression = Number.isFinite(base) && base > 0 ? r.p95 / base - 1 : null;
-    let status = 'pass';
-    let reason = '';
-    if (r.p95 > spec.budget) { status = 'fail'; reason = `over budget ${spec.budget} ${spec.unit}`; }
-    if (regression !== null && regression > tolerance) { status = 'fail'; reason = `${reason ? reason + '; ' : ''}regressed ${(regression * 100).toFixed(1)}% vs baseline`; }
-    rows.push({ id, p95: r.p95, budget: spec.budget, baseline: base ?? null, regression, status, reason });
+    const regression = base === null ? null : r.p95 / base - 1;
+    const failures = [];
+    if (r.p95 > spec.budget) failures.push(`over budget ${spec.budget} ${spec.unit}`);
+    if (base === null && requireBaseline) failures.push('missing or invalid reference baseline');
+    if (base !== null && r.p95 > base + base * tolerance) failures.push(`regressed ${(regression * 100).toFixed(1)}% vs baseline`);
+    rows.push({ id, p95: r.p95, budget: spec.budget, baseline: base, regression, status: failures.length ? 'fail' : 'pass', reason: failures.join('; ') });
   }
   return { ok: rows.every((r) => r.status !== 'fail'), rows };
 }

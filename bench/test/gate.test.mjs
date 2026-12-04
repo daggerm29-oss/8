@@ -22,6 +22,22 @@ test('gate fails when any metric regresses more than 10% vs baseline, even under
   assert.deepEqual(r.rows.filter((x) => x.status === 'fail').map((x) => x.id), ['PERF-5']);
 });
 
+test('exactly 10% regression is allowed', () => {
+  const baseline = { metrics: all(() => 10) };
+  assert.equal(gate(all(() => 11), baseline, { requireBaseline: true }).ok, true);
+});
+
+test('reference gate fails without a complete, valid baseline', () => {
+  const options = { requireBaseline: true };
+  assert.equal(gate(all(half), null, options).ok, false);
+  const baseline = { metrics: all(half) };
+  delete baseline.metrics['PERF-2'];
+  baseline.metrics['PERF-3'].p95 = 0;
+  const result = gate(all(half), baseline, options);
+  assert.deepEqual(result.rows.filter((r) => r.status === 'fail').map((r) => r.id), ['PERF-2', 'PERF-3']);
+  assert.equal(result.rows.find((r) => r.id === 'PERF-2').reason, 'missing or invalid reference baseline');
+});
+
 test('gate fails over budget and on any unmeasured metric', () => {
   assert.equal(gate(all((id) => BUDGETS[id].budget + 1), null).ok, false);
   const missing = all(half);
