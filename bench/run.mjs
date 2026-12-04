@@ -49,6 +49,7 @@ const results = {};
 const groups = [
   ['engine.ts', fixture.dir, String(fixture.files)],
   ['stream.ts'],
+  ['firstbyte.ts', fixture.dir],
 ];
 for (const [script, ...args] of groups) {
   const child = spawnSync(process.execPath, ['--expose-gc', '--disable-warning=ExperimentalWarning', join(here, 'metrics', script), ...args], {
