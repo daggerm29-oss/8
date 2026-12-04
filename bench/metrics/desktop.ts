@@ -20,7 +20,11 @@ const KEYSTROKES = 220;
 
 function executable(): string {
   if (process.platform === 'linux') return join(desktop, 'release/linux-unpacked/helix');
-  if (process.platform === 'darwin') return join(desktop, 'release/mac/Helix.app/Contents/MacOS/Helix');
+  if (process.platform === 'darwin') {
+    const names = process.arch === 'arm64' ? ['mac-arm64', 'mac'] : ['mac', 'mac-x64'];
+    const paths = names.map((name) => join(desktop, 'release', name, 'Helix.app/Contents/MacOS/Helix'));
+    return paths.find(existsSync) ?? paths[0];
+  }
   return join(desktop, 'release/win-unpacked/Helix.exe');
 }
 
