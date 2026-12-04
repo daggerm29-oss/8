@@ -52,7 +52,7 @@ if (!Number.isFinite(tolerance) || tolerance < 0 || (reference && tolerance !== 
 let commit = 'unknown';
 try { commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: here, encoding: 'utf8' }).trim(); } catch { /* not a checkout */ }
 if (reference && !/^[a-f0-9]{40}$/.test(commit)) throw Error('Reference measurement requires a commit SHA');
-if (reference && execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: here, encoding: 'utf8' }).trim()) {
+if (reference && execFileSync('git', ['status', '--porcelain', '--untracked-files=no', '--', ':(top)**', ':(exclude,top)bench/results/**'], { cwd: here, encoding: 'utf8' }).trim()) {
   throw Error('Reference measurement requires a clean tracked checkout');
 }
 const host = inspectHost(reference);
