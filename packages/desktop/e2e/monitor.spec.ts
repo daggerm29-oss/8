@@ -58,7 +58,9 @@ test.beforeAll(async () => {
     display = spawn('Xvfb', [env.DISPLAY, '-screen', '0', '1440x1000x24', '-nolisten', 'tcp'], { stdio: 'pipe' });
     await expect.poll(() => existsSync(`/tmp/.X11-unix/X${number}`)).toBe(true);
   }
-  const executablePath = process.platform === 'linux' ? join(desktop, 'release/linux-unpacked/helix') : process.platform === 'darwin' ? join(desktop, 'release/mac/Helix.app/Contents/MacOS/Helix') : join(desktop, 'release/win-unpacked/helix.exe');
+  const executablePath = process.platform === 'linux' ? join(desktop, 'release/linux-unpacked/helix') : process.platform === 'darwin' ? join(desktop,
+    process.arch === 'arm64' && existsSync(join(desktop, 'release/mac-arm64/Helix.app')) ? 'release/mac-arm64' : 'release/mac',
+    'Helix.app/Contents/MacOS/Helix') : join(desktop, 'release/win-unpacked/helix.exe');
   app = await electron.launch({ executablePath, args: process.platform === 'linux' ? ['--no-sandbox'] : [], env, timeout: 60_000 });
   expect(await app.evaluate(({ app }) => app.isPackaged)).toBe(true);
   page = await app.firstWindow();
