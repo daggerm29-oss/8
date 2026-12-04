@@ -53,13 +53,26 @@ export function gate(results, baseline, { tolerance = 0.10, requireAll = true, r
       continue;
     }
     const regression = base === null ? null : r.p95 / base - 1;
-    const failures = [];
+    const failures = r.error ? [r.error] : [];
     if (r.p95 > spec.budget) failures.push(`over budget ${spec.budget} ${spec.unit}`);
     if (base === null && requireBaseline) failures.push('missing or invalid reference baseline');
     if (base !== null && r.p95 > base + base * tolerance) failures.push(`regressed ${(regression * 100).toFixed(1)}% vs baseline`);
     rows.push({ id, p95: r.p95, budget: spec.budget, baseline: base, regression, status: failures.length ? 'fail' : 'pass', reason: failures.join('; ') });
   }
   return { ok: rows.every((r) => r.status !== 'fail'), rows };
+}
+
+export function validEvidence(metric) {
+  return Array.isArray(metric?.samples) && metric.samples.length >= 2 &&
+    metric.samples.length === metric.n && metric.p95 > 0 && p95(metric.samples) === metric.p95;
+}
+
+export function compatibleBaseline(baseline, host, fixture) {
+  return baseline?.hardware === 'reference' && /^[a-f0-9]{40}$/.test(baseline.commit) &&
+    Object.entries(host).every(([key, value]) => value != null &&
+      JSON.stringify(baseline.host?.[key]) === JSON.stringify(value)) &&
+    ['version', 'loc', 'files'].every((key) => baseline.fixture?.[key] === fixture[key]) &&
+    Object.keys(BUDGETS).every((id) => validEvidence(baseline.metrics?.[id]));
 }
 
 export function markdown(report) {
