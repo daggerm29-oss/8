@@ -5,7 +5,7 @@
 // `--hardware reference` refuses to run unless HELIX_REFERENCE_HARDWARE=1 (set only on the self-hosted reference runner),
 // so non-reference numbers are never recorded as reference results. Missing metrics fail the gate; nothing is synthesized.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { inspectHost } from './reference.mjs';
 import { dirname, join } from 'node:path';
@@ -138,7 +138,12 @@ if (values['update-baseline']) {
     process.exit(1);
   }
   const metrics = results;
-  writeFileSync(baselinePath, JSON.stringify({ hardware, host, commit, when: report.when, fixture: report.fixture, metrics }, null, 2) + '\n');
+  const pending = baselinePath + '.' + process.pid + '.tmp';
+  try {
+    writeFileSync(pending, JSON.stringify({ hardware, host, commit, when: report.when,
+      evidence: `results/${stamp}-${hardware}.json`, runUrl: report.runUrl, fixture: report.fixture, metrics }, null, 2) + '\n', { flag: 'wx' });
+    renameSync(pending, baselinePath);
+  } finally { rmSync(pending, { force: true }); }
   console.error(`[bench] baseline written: ${baselinePath}`);
 }
 
