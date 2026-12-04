@@ -33,7 +33,17 @@ try {
   });
   const peer = new RpcPeer(wsTransport(sock));
   await peer.request(Methods.initialize, { clientName: 'bench', clientVersion: '0', protocolVersion: PROTOCOL_VERSION, token });
-  await peer.request(Methods.indexUpdate, { workspacePath: dir });
+  await peer.request(Methods.workspaceOpen, { workspacePath: dir });
+  const indexed = await peer.request<{ files: number }>(Methods.indexUpdate, { workspacePath: dir });
+  const modules = Number(process.argv[3]);
+  if (!(indexed.files >= modules)) throw new Error('workspace index incomplete');
+  await new Promise((resolve) => setTimeout(resolve, 2000));
+  const rss: number[] = [];
+  for (let i = 0; i < 22; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    if (i >= 2) rss.push(process.memoryUsage.rss() / 2 ** 20);
+  }
+  out['PERF-12'] = { n: rss.length, samples: rss, p95: p95(rss) };
   const samples: number[] = [];
   for (let i = 0; i < 22; i++) {
     const before = arrivals.length;
