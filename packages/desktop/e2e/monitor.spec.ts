@@ -127,6 +127,9 @@ test('R1.3 packaged live nested tree, budgets, leases, checkpoints, pause/resume
   expect(samples.length).toBeGreaterThanOrEqual(30);
   const sorted = [...samples].sort((a, b) => a - b);
   const p95 = sorted[Math.ceil(sorted.length * .95) - 1];
+  if (process.env.HELIX_BENCH_PANEL_SAMPLES) {
+    writeFileSync(process.env.HELIX_BENCH_PANEL_SAMPLES, JSON.stringify(samples));
+  }
   expect(p95).toBeLessThanOrEqual(50);
   const cancelled = await call<{ id: string }>('task.create', { workspacePath: repo, goal: 'cancel monitor task', provider: 'gemini', model: 'gemini-3.8-flash', policyProfile: 'headless' });
   await page.getByRole('button', { name: 'cancel monitor task', exact: true }).click();
@@ -149,6 +152,7 @@ test('R1.3 packaged live nested tree, budgets, leases, checkpoints, pause/resume
   expect(errors).toEqual([]);
   const evidence = { task: 'R1.3', packagedElectron: true, model: 'protocol-faithful fake Gemini HTTP server (not model quality)', tree: 'Task → Primary agent → Step → explore ToolCall → Explore subagent → Step → read_file', controls: ['pause: no new primary/nested tool calls', 'resume: continued same subagent', 'cancel: actual sandbox sleep stopped, lease released', 'rollback: hello.txt after → before', 'fork: forked before edit_file into paused branch', 'change model: switched fork to gemini/gemini-3.5-flash-lite and completed'], budgetUsd: 2, checkpoints: activity.checkpoints.length, latency: { measurement: 'Engine snapshot emittedAt → renderer useLayoutEffect DOM commit; local packaged Electron, not reference-hardware certification', samplesMs: samples, count: samples.length, p95Ms: p95 }, pageErrors: errors };
   const path = join(desktop, '../../evals/results/r1-3-packaged-monitor-2026-11-11.json');
+  if (process.env.HELIX_BENCH_PANEL_SAMPLES) return;
   writeFileSync(path, JSON.stringify(evidence, null, 2) + '\n');
   await testInfo.attach('R1.3 actual evidence', { path, contentType: 'application/json' });
 });
