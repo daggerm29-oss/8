@@ -12,25 +12,31 @@ permissions:
 
 jobs:
   bench-ref:
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'perf')
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'perf'))
     runs-on: [self-hosted, helix-reference]
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - run: node scripts/quiet.mjs 'pnpm install --frozen-lockfile'
+      - run: node scripts/quiet.mjs 'node --test bench/test/gate.test.mjs'
       - name: Package the desktop workbench for PERF-1 and PERF-2
         run: node scripts/quiet.mjs --timeout 600 'pnpm --filter @helix/desktop run setup && pnpm --filter @helix/desktop run package:dir'
       - name: Full reference-hardware regression gate (never substitute synthetic results)
         # The helix-reference runner exports HELIX_REFERENCE_HARDWARE=1 in its service environment; hosted runners never do.
         run: node bench/run.mjs --all --hardware reference
+      - name: G1.4 absolute budgets on reference hardware
+        run: node bench/run.mjs --all --hardware reference --enforce-budgets
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: reference-benchmarks
           path: bench/results/
-          if-no-files-found: warn
+          if-no-files-found: error
