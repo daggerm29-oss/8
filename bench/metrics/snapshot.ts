@@ -29,7 +29,7 @@ try {
     await session.snapshot({ full: i % 2 === 0 });
     if (i >= 4) samples.push(performance.now() - t0);
   }
-  out['PERF-10'] = { p95: p95(samples), n: samples.length };
+  out['PERF-10'] = { p95: p95(samples), n: samples.length, samples };
 } catch (e) {
   out['PERF-10'] = { error: (e instanceof Error ? e.message : String(e)).split('\n')[0] };
 } finally {
