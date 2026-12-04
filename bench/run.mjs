@@ -5,13 +5,14 @@
 // `--hardware reference` refuses to run unless HELIX_REFERENCE_HARDWARE=1 (set only on the self-hosted reference runner),
 // so non-reference numbers are never recorded as reference results. Missing metrics fail the gate; nothing is synthesized.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { cpus, totalmem, hostname } from 'node:os';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { inspectHost } from './reference.mjs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ensureFixture } from './fixture.mjs';
-import { BUDGETS, gate, markdown } from './lib.mjs';
+import { BUDGETS, gate, markdown, compatibleBaseline, validEvidence } from './lib.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const { values } = parseArgs({
@@ -31,6 +32,7 @@ if (!values.all) {
   process.exit(2);
 }
 const hardware = values.hardware;
+if (!['local', 'reference'].includes(hardware)) throw Error('invalid hardware profile');
 const reference = hardware === 'reference';
 if (reference && process.env.HELIX_REFERENCE_HARDWARE !== '1') {
   console.error('[bench] --hardware reference requires the self-hosted helix-reference runner (HELIX_REFERENCE_HARDWARE=1); refusing to record non-reference results');
@@ -47,7 +49,10 @@ if (!Number.isFinite(tolerance) || tolerance < 0 || (reference && tolerance !== 
   process.exit(2);
 }
 
-const fixture = ensureFixture(loc);
+const host = inspectHost(reference);
+const scratch = mkdtempSync(join(tmpdir(), 'helix-run-'));
+process.on('exit', () => rmSync(scratch, { recursive: true, force: true }));
+const fixture = ensureFixture(loc, join(scratch, 'fixture'));
 console.error(`[bench] fixture ${fixture.dir}: ${fixture.loc} LOC, ${fixture.files} modules`);
 
 const results = {};
@@ -55,7 +60,7 @@ const results = {};
 const groups = [
   ['engine.ts', fixture.dir, String(fixture.files)],
   ['stream.ts'],
-  ['firstbyte.ts', fixture.dir],
+  ['firstbyte.ts', fixture.dir, String(fixture.files)],
   ['snapshot.ts'],
   ['desktop.ts'],
 ];
@@ -65,6 +70,7 @@ for (const [script, ...args] of groups) {
   });
   const last = (child.stdout ?? '').trim().split('\n').pop() ?? '';
   try {
+    if (child.status !== 0 || child.error) throw Error('metric process failed');
     Object.assign(results, JSON.parse(last));
   } catch {
     console.error(`[bench] ${script} failed (exit ${child.status}, signal ${child.signal})`);
@@ -75,14 +81,21 @@ for (const id of Object.keys(BUDGETS)) if (!results[id]) results[id] = { error: 
 
 const baselinePath = join(here, `baseline-${hardware}.json`);
 const baseline = existsSync(baselinePath) ? JSON.parse(readFileSync(baselinePath, 'utf8')) : null;
+if (reference && baseline && !compatibleBaseline(baseline, host, fixture)) {
+  throw Error('Reference baseline machine, environment, fixture or raw evidence is incompatible');
+}
+for (const metric of Object.values(results)) {
+  if (!metric.error && !validEvidence(metric)) metric.error = 'invalid raw samples, sample count or p95';
+}
 const verdict = gate(results, baseline, { tolerance, requireAll: true, requireBaseline: reference && !values['update-baseline'] });
 
 let commit = 'unknown';
-try { commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: here, encoding: 'utf8' }).trim(); } catch { /* not a checkout */ }
+try { commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: here, encoding: 'utf8' }).trim(); } catch { /* not a checkout */ }
+if (reference && !/^[a-f0-9]{40}$/.test(commit)) throw Error('Reference measurement requires a commit SHA');
 const report = {
   when: new Date().toISOString(),
   hardware,
-  host: { name: hostname(), cpu: cpus()[0]?.model ?? 'unknown', cores: cpus().length, memGB: Math.round(totalmem() / 2 ** 30), platform: process.platform, arch: process.arch, node: process.version },
+  host,
   fixture: { loc: fixture.loc, files: fixture.files, version: fixture.version },
   commit,
   tolerance,
@@ -102,8 +115,8 @@ if (values['update-baseline']) {
     console.error('[bench] baseline not updated: every metric must pass and have a positive measurement');
     process.exit(1);
   }
-  const metrics = Object.fromEntries(verdict.rows.map((r) => [r.id, { p95: r.p95 }]));
-  writeFileSync(baselinePath, JSON.stringify({ hardware, commit, when: report.when, fixture: report.fixture, metrics }, null, 2) + '\n');
+  const metrics = results;
+  writeFileSync(baselinePath, JSON.stringify({ hardware, host, commit, when: report.when, fixture: report.fixture, metrics }, null, 2) + '\n');
   console.error(`[bench] baseline written: ${baselinePath}`);
 }
 
