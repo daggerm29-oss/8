@@ -1,6 +1,6 @@
 // R1.38 PERF-10: Environment Snapshot generation on the R1.23 automation fixture page in a real Chrome, alternating full
 // and diff snapshots with a page change between samples. Prints one JSON line { "PERF-10": { p95, n } | { error } }.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,7 +15,11 @@ const outDir = mkdtempSync(join(tmpdir(), 'helix-bench-snap-'));
 const server = createServer((_q, s) => { s.setHeader('content-type', 'text/html; charset=utf-8'); s.end(AUTOMATION_PAGE); });
 let close: (() => void) | undefined;
 try {
-  const chrome = findChrome();
+  const chrome = findChrome() ?? (process.platform === 'win32'
+    ? [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA]
+        .filter((root): root is string => Boolean(root))
+        .map((root) => join(root, 'Google/Chrome/Application/chrome.exe')).find(existsSync)
+    : undefined);
   if (!chrome) throw new Error('Chrome/Chromium not found');
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
   const launched = await launchChrome(chrome);
