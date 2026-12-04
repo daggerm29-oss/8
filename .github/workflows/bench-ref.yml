@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   gate-tests:
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'perf'))
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -30,7 +31,6 @@ jobs:
 
   bench-ref:
     needs: gate-tests
-    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'perf'))
     runs-on: [self-hosted, helix-reference]
     timeout-minutes: 120
     steps:
