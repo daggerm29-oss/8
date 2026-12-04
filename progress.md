@@ -35,7 +35,7 @@
 ## Current task notes (overwrite when the task changes)
 
 - R1.39 HTS — `evals/hts/validate.mjs` (not yet created): validate a pinned manifest and run hidden tests on the initial checkout and reference solution; then curate the 300 real tasks and 30-task HTS-lite subset. Do not count metadata-only entries as passing.
-- RESUME HERE: R1.38 — `bench/run.mjs` and `.github/workflows/bench-ref.yml`. Gate tests 9/9; fixture 1,001,616 LOC (5,051 modules). The labeled reference job queued without a runner assignment. Runner administration is inaccessible in this session. On verified hardware, retain the fully passing bootstrap report, commit its measured baseline, then verify both unchanged commands and the independent CI run. R1.38 and G1.4 remain open.
+- RESUME HERE: R1.38 — verify all 15 metrics on a qualifying `helix-reference` laptop. GitHub's runner inventory endpoint is unavailable through the connector; repository runner administration read access is needed to distinguish offline from unregistered. No verified machine or baseline. The `perf` label was removed to avoid further unassigned jobs. Worker timeout diagnostics now retain completed Engine samples while failing acceptance.
 - CI #418 fixes in `d4e7bfa`: focused terminal history 5/5 repeated; focused disk quota 2/2 (includes host churn); TypeScript passed. Check GitHub Actions on the branch tip for the hosted rerun.
 - R1.15 still needs HTS-lite and a live run; Vercel `GEMINI_KEY` is not the GitHub Actions secret `GEMINI_API`. Keep PR #23 draft while M1 is incomplete; PR #19 stays parked.
 
