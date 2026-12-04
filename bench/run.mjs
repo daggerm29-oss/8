@@ -70,9 +70,18 @@ const groups = [
   ['snapshot.ts'],
   ['desktop.ts'],
 ];
+// Retain OS/runtime and sandbox configuration needed by the measured components.
+const childKeys = new Set([
+  'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TZ',
+  'TMPDIR', 'TMP', 'TEMP', 'XDG_RUNTIME_DIR', 'DISPLAY', 'XAUTHORITY',
+  'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT', 'USERPROFILE',
+  'LOCALAPPDATA', 'APPDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PROGRAMDATA',
+  'HELIX_CHROME', 'HELIX_SANDBOX_BACKENDS', 'HELIX_SANDBOX_PROVIDER',
+]);
+const childEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => childKeys.has(key.toUpperCase())));
 for (const [script, ...args] of groups) {
   const child = spawnSync(process.execPath, ['--expose-gc', '--disable-warning=ExperimentalWarning', join(here, 'metrics', script), ...args], {
-    encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], timeout: 60 * 60_000, maxBuffer: 64 * 1024 * 1024,
+    env: childEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], timeout: 60 * 60_000, maxBuffer: 64 * 1024 * 1024,
   });
   const last = (child.stdout ?? '').trim().split('\n').pop() ?? '';
   try {
