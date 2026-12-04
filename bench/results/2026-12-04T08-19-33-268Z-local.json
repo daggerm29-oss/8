@@ -1,0 +1,209 @@
+{
+  "when": "2026-12-04T08:19:33.268Z",
+  "hardware": "local",
+  "host": {
+    "name": "LAPTOP-0NHO8E5O",
+    "cpu": "AMD Ryzen 9 8945HS w/ Radeon 780M Graphics",
+    "cores": 16,
+    "memGB": 15,
+    "platform": "win32",
+    "arch": "x64",
+    "osRelease": "10.0.26300",
+    "node": "v24.18.1",
+    "runner": "LAPTOP-0NHO8E5O"
+  },
+  "fixture": {
+    "loc": 1001616,
+    "files": 5051,
+    "version": 1
+  },
+  "commit": "6eff57c6795c80190a97ddc61c668132d734e1ef",
+  "tolerance": 0.1,
+  "results": {
+    "PERF-10": {
+      "error": "Chrome/Chromium not found"
+    },
+    "PERF-1": {
+      "error": "not measured: no harness wired for this metric yet"
+    },
+    "PERF-2": {
+      "error": "not measured: no harness wired for this metric yet"
+    },
+    "PERF-3": {
+      "error": "not measured: no harness wired for this metric yet"
+    },
+    "PERF-4": {
+      "error": "not measured: no harness wired for this metric yet"
+    },
+    "PERF-5": {
+      "error": "not measured: no harness wired for this metric yet"
+    },
+    "PERF-6": {
+      "error": "not measured: no harness wired for this metric yet"
+    },
+    "PERF-7": {
+      "error": "not measured: no harness wired for this metric yet"
+    },
+    "PERF-8": {
+      "error": "not measured: no harness wired for this metric yet"
+    },
+    "PERF-9": {
+      "error": "not measured: no harness wired for this metric yet"
+    },
+    "PERF-9-cold": {
+      "error": "not measured: no harness wired for this metric yet"
+    },
+    "PERF-11": {
+      "error": "not measured: no harness wired for this metric yet"
+    },
+    "PERF-11-restore": {
+      "error": "not measured: no harness wired for this metric yet"
+    },
+    "PERF-12": {
+      "error": "not measured: no harness wired for this metric yet"
+    },
+    "PERF-13": {
+      "error": "not measured: no harness wired for this metric yet"
+    }
+  },
+  "gate": {
+    "ok": false,
+    "rows": [
+      {
+        "id": "PERF-1",
+        "p95": null,
+        "budget": 2500,
+        "baseline": null,
+        "regression": null,
+        "status": "fail",
+        "reason": "not measured: no harness wired for this metric yet"
+      },
+      {
+        "id": "PERF-2",
+        "p95": null,
+        "budget": 16,
+        "baseline": null,
+        "regression": null,
+        "status": "fail",
+        "reason": "not measured: no harness wired for this metric yet"
+      },
+      {
+        "id": "PERF-3",
+        "p95": null,
+        "budget": 300,
+        "baseline": null,
+        "regression": null,
+        "status": "fail",
+        "reason": "not measured: no harness wired for this metric yet"
+      },
+      {
+        "id": "PERF-4",
+        "p95": null,
+        "budget": 100,
+        "baseline": null,
+        "regression": null,
+        "status": "fail",
+        "reason": "not measured: no harness wired for this metric yet"
+      },
+      {
+        "id": "PERF-5",
+        "p95": null,
+        "budget": 150,
+        "baseline": null,
+        "regression": null,
+        "status": "fail",
+        "reason": "not measured: no harness wired for this metric yet"
+      },
+      {
+        "id": "PERF-6",
+        "p95": null,
+        "budget": 300000,
+        "baseline": null,
+        "regression": null,
+        "status": "fail",
+        "reason": "not measured: no harness wired for this metric yet"
+      },
+      {
+        "id": "PERF-7",
+        "p95": null,
+        "budget": 300,
+        "baseline": null,
+        "regression": null,
+        "status": "fail",
+        "reason": "not measured: no harness wired for this metric yet"
+      },
+      {
+        "id": "PERF-8",
+        "p95": null,
+        "budget": 500,
+        "baseline": null,
+        "regression": null,
+        "status": "fail",
+        "reason": "not measured: no harness wired for this metric yet"
+      },
+      {
+        "id": "PERF-9",
+        "p95": null,
+        "budget": 2000,
+        "baseline": null,
+        "regression": null,
+        "status": "fail",
+        "reason": "not measured: no harness wired for this metric yet"
+      },
+      {
+        "id": "PERF-9-cold",
+        "p95": null,
+        "budget": 15000,
+        "baseline": null,
+        "regression": null,
+        "status": "fail",
+        "reason": "not measured: no harness wired for this metric yet"
+      },
+      {
+        "id": "PERF-10",
+        "p95": null,
+        "budget": 400,
+        "baseline": null,
+        "regression": null,
+        "status": "fail",
+        "reason": "Chrome/Chromium not found"
+      },
+      {
+        "id": "PERF-11",
+        "p95": null,
+        "budget": 200,
+        "baseline": null,
+        "regression": null,
+        "status": "fail",
+        "reason": "not measured: no harness wired for this metric yet"
+      },
+      {
+        "id": "PERF-11-restore",
+        "p95": null,
+        "budget": 1000,
+        "baseline": null,
+        "regression": null,
+        "status": "fail",
+        "reason": "not measured: no harness wired for this metric yet"
+      },
+      {
+        "id": "PERF-12",
+        "p95": null,
+        "budget": 1536,
+        "baseline": null,
+        "regression": null,
+        "status": "fail",
+        "reason": "not measured: no harness wired for this metric yet"
+      },
+      {
+        "id": "PERF-13",
+        "p95": null,
+        "budget": 50,
+        "baseline": null,
+        "regression": null,
+        "status": "fail",
+        "reason": "not measured: no harness wired for this metric yet"
+      }
+    ]
+  }
+}
