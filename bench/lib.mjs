@@ -2,7 +2,7 @@
 
 /** Nearest-rank p95. */
 export function p95(samples) {
-  if (!samples.length) return NaN;
+  if (!samples.length || samples.some((v) => !Number.isFinite(v) || v < 0)) return NaN;
   const s = [...samples].sort((a, b) => a - b);
   return s[Math.min(s.length - 1, Math.ceil(0.95 * s.length) - 1)];
 }
@@ -48,7 +48,7 @@ export function gate(results, baseline, { tolerance = 0.10, requireAll = true, r
     const r = results[id];
     const candidate = baseline?.metrics?.[id]?.p95;
     const base = Number.isFinite(candidate) && candidate > 0 ? candidate : null;
-    if (!r || !Number.isFinite(r.p95) || r.p95 < 0) {
+    if (!r || !Number.isFinite(r.p95) || r.p95 <= 0) {
       rows.push({ id, p95: null, budget: spec.budget, baseline: base, regression: null, status: requireAll ? 'fail' : 'skip', reason: r?.error ?? 'not measured' });
       continue;
     }
