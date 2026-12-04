@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: bench-ref-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   bench-ref:
     if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'perf'))
@@ -29,6 +33,13 @@ jobs:
       - run: node scripts/quiet.mjs 'node --test bench/test/gate.test.mjs'
       - name: Package the desktop workbench for PERF-1 and PERF-2
         run: node scripts/quiet.mjs --timeout 600 'pnpm --filter @helix/desktop run setup && pnpm --filter @helix/desktop run package:dir'
+      - name: Bootstrap missing baseline on verified hardware
+        if: hashFiles('bench/baseline-reference.json') == ''
+        run: |
+          node bench/run.mjs --all --hardware reference --update-baseline
+          cp bench/baseline-reference.json bench/results/baseline-reference.json
+          echo 'Commit the retained baseline before running independent acceptance.' >&2
+          exit 1
       - name: Full reference-hardware regression gate (never substitute synthetic results)
         # The helix-reference runner exports HELIX_REFERENCE_HARDWARE=1 in its service environment; hosted runners never do.
         run: node bench/run.mjs --all --hardware reference
