@@ -1,17 +1,13 @@
 name: bench-ref
 
 on:
-  schedule:
-    - cron: '19 3 * * *'
   workflow_dispatch:
-  pull_request:
-    types: [labeled, synchronize]
 
 permissions:
   contents: read
 
 concurrency:
-  group: bench-ref-${{ github.event.pull_request.number || github.ref }}
+  group: bench-ref-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -29,15 +25,17 @@ jobs:
       - run: node scripts/quiet.mjs 'node --test bench/test/gate.test.mjs'
 
   bench-ref:
-    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'perf'))
     needs: gate-tests
     runs-on: [self-hosted, helix-reference]
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.sha }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
