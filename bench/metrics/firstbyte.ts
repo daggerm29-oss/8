@@ -5,6 +5,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { Engine, wsTransport } from '../../packages/engine/src/engine.ts';
 import { p95 } from '../lib.mjs';
@@ -12,8 +13,8 @@ import { p95 } from '../lib.mjs';
 const [dir] = process.argv.slice(2);
 const require = createRequire(join(import.meta.dirname, '../../packages/engine/package.json'));
 const { WebSocket } = require('ws') as typeof import('ws');
-const { Methods, PROTOCOL_VERSION, RpcPeer } = await import(require.resolve('@helix/protocol'));
-const { startFakeProvider } = await import(require.resolve('@helix/provider-conformance'));
+const { Methods, PROTOCOL_VERSION, RpcPeer } = await import(pathToFileURL(require.resolve('@helix/protocol')).href);
+const { startFakeProvider } = await import(pathToFileURL(require.resolve('@helix/provider-conformance')).href);
 
 const arrivals: number[] = [];
 const fake = await startFakeProvider('gemini', () => {
