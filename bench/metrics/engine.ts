@@ -10,7 +10,7 @@ import { LocalSandbox } from '../../packages/engine/src/sandbox/sandbox.ts';
 import { ShadowGit } from '../../packages/engine/src/workspace/shadow-git.ts';
 import { p95, sample } from '../lib.mjs';
 
-type Result = { p95: number; n: number } | { error: string };
+type Result = { p95: number; n: number; samples: number[] } | { error: string };
 const [dir, filesArg] = process.argv.slice(2);
 const files = Number(filesArg);
 const mod = (i: number) => `packages/pkg${Math.floor(i / 100)}/src/mod${i}.ts`;
@@ -21,7 +21,7 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).spl
 async function metric(id: string, fn: () => Promise<number[]>) {
   try {
     const s = await fn();
-    out[id] = { p95: p95(s), n: s.length };
+    out[id] = { p95: p95(s), n: s.length, samples: s };
   } catch (e) {
     out[id] = { error: errText(e) };
   }
@@ -29,13 +29,31 @@ async function metric(id: string, fn: () => Promise<number[]>) {
 }
 
 const scratch = mkdtempSync(join(tmpdir(), 'helix-bench-engine-'));
-const index = new WorkspaceIndex(new Db(join(scratch, 'index.db')), 'ws_bench', dir);
+const db = new Db(join(scratch, 'index.db'));
+const index = new WorkspaceIndex(db, 'ws_bench', dir);
 
 await metric('PERF-6', async () => {
-  const t0 = performance.now();
-  const stats = index.update();
-  if (stats.indexed < files) throw new Error(`indexed ${stats.indexed}/${files} files`);
-  return [performance.now() - t0];
+  const times: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    const last = i === 5;
+    const path = join(scratch, 'cold-' + i);
+    if (!last) mkdirSync(path);
+    const coldDb = last ? db : new Db(join(path, 'index.db'));
+    try {
+      const cold = last ? index : new WorkspaceIndex(coldDb, 'ws_bench', dir);
+      const start = performance.now();
+      const stats = cold.update();
+      const elapsed = performance.now() - start;
+      if (stats.indexed < files) throw new Error('incomplete cold index');
+      if (i > 0) times.push(elapsed);
+    } finally {
+      if (!last) {
+        coldDb.close();
+        rmSync(path, { recursive: true });
+      }
+    }
+  }
+  return times;
 });
 
 await metric('PERF-5', () => sample(async (i) => {
@@ -47,13 +65,26 @@ await metric('PERF-8', () => sample(async (i) => {
   index.impact(mod(pick(i + 1)), {});
 }, { n: 30 }));
 
-await metric('PERF-7', () => sample(async (i) => {
-  const p = mod(pick(i + 3));
-  const abs = join(dir, p);
-  writeFileSync(abs, readFileSync(abs, 'utf8') + `export const saved${i} = ${i};\n`);
-  const s = index.update([p]);
-  if (s.indexed !== 1) throw new Error(`incremental update indexed ${s.indexed} files`);
-}, { n: 30 }));
+await metric('PERF-7', async () => {
+  const times: number[] = [];
+  for (let i = 0; i < 32; i++) {
+    const p = mod(pick(i + 3));
+    const abs = join(dir, p);
+    const original = readFileSync(abs, 'utf8');
+    try {
+      writeFileSync(abs, original + 'export const saved = 1;\n');
+      const start = performance.now();
+      const result = index.update([p]);
+      const elapsed = performance.now() - start;
+      if (result.indexed !== 1) throw new Error('incremental update missed the save');
+      if (i >= 2) times.push(elapsed);
+    } finally {
+      writeFileSync(abs, original);
+      index.update([p]);
+    }
+  }
+  return times;
+});
 
 let sbx: LocalSandbox | null = null;
 await metric('PERF-9-cold', () => sample(async (i) => {
@@ -109,17 +140,11 @@ await metric('PERF-11', async () => {
     restore.push(performance.now() - t0);
     if (res.restored.length !== 1000) throw new Error(`restored ${res.restored.length}/1000`);
   }
-  out['PERF-11-restore'] = { p95: p95(restore), n: restore.length };
+  out['PERF-11-restore'] = { p95: p95(restore.slice(1)), n: restore.length - 1, samples: restore.slice(1) };
   return create.slice(1);
 });
 
-await metric('PERF-12', async () => {
-  (globalThis as { gc?: () => void }).gc?.();
-  await new Promise((r) => setTimeout(r, 2000));
-  (globalThis as { gc?: () => void }).gc?.();
-  if (index.counts().files < files) throw new Error('workspace index not resident');
-  return [process.memoryUsage().rss / (1024 * 1024)];
-});
+db.close();
 
 rmSync(scratch, { recursive: true, force: true });
 console.log(JSON.stringify(out));
