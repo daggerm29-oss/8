@@ -51,6 +51,7 @@ const groups = [
   ['stream.ts'],
   ['firstbyte.ts', fixture.dir],
   ['snapshot.ts'],
+  ['desktop.ts'],
 ];
 for (const [script, ...args] of groups) {
   const child = spawnSync(process.execPath, ['--expose-gc', '--disable-warning=ExperimentalWarning', join(here, 'metrics', script), ...args], {
