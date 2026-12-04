@@ -25,6 +25,7 @@ async function metric(id: string, fn: () => Promise<number[]>) {
   } catch (e) {
     out[id] = { error: errText(e) };
   }
+  console.log(JSON.stringify({ metric: id, result: out[id] }));
   process.stderr.write(`[bench] ${id} ${JSON.stringify(out[id])}\n`);
 }
 
