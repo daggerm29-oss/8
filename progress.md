@@ -34,8 +34,8 @@
 
 ## Current task notes (overwrite when the task changes)
 
-- RESUME HERE: R1.39 HTS — `evals/hts/validate.mjs` (not yet created): validate a pinned manifest and run hidden tests on the initial checkout and reference solution; then curate the 300 real tasks and 30-task HTS-lite subset. Do not count metadata-only entries as passing.
-- R1.38 blocked: register a `helix-reference` runner; on that runner use `bench/run.mjs --all --hardware reference --update-baseline` to produce the first verified baseline, commit `bench/baseline-reference.json`, then run the unchanged Accept command. Local gate 6/6; packaged PERF-1/2 p95 941 ms/15.7 ms, not reference evidence.
+- R1.39 HTS — `evals/hts/validate.mjs` (not yet created): validate a pinned manifest and run hidden tests on the initial checkout and reference solution; then curate the 300 real tasks and 30-task HTS-lite subset. Do not count metadata-only entries as passing.
+- RESUME HERE: R1.38 — `bench/run.mjs` and `.github/workflows/bench-ref.yml`. Gate tests 9/9; fixture 1,001,616 LOC (5,051 modules). The labeled reference job queued without a runner assignment. Runner administration is inaccessible in this session. On verified hardware, retain the fully passing bootstrap report, commit its measured baseline, then verify both unchanged commands and the independent CI run. R1.38 and G1.4 remain open.
 - CI #418 fixes in `d4e7bfa`: focused terminal history 5/5 repeated; focused disk quota 2/2 (includes host churn); TypeScript passed. Check GitHub Actions on the branch tip for the hosted rerun.
 - R1.15 still needs HTS-lite and a live run; Vercel `GEMINI_KEY` is not the GitHub Actions secret `GEMINI_API`. Keep PR #23 draft while M1 is incomplete; PR #19 stays parked.
 
@@ -71,6 +71,6 @@
 ## Last session (overwrite each session, max 5 lines)
 
 - PR #23: CI #418 fixes (`d4e7bfa`) passed locally: terminal takeover 5/5 repeat runs, quota 2/2, TypeScript clean. Both affected checks also passed in the full local run.
-- R1.38: reference gate tests 6/6 (`3d9f812`), packaged desktop measured locally (`54d6bf3`), exact G1.4 command reached the runner guard (`860f3d7`). No reference runner or baseline; no roadmap ticks.
+- R1.38: committed raw-sample validation, machine/fixture/commit checks, repeat cold indexes, live Engine idle RSS and packaged panel latency. No reference evidence or baseline yet.
 - Full engine suite once (engine code at `54d6bf3`): `cd packages/engine && node --disable-warning=ExperimentalWarning --test --test-concurrency=1 "test/**/*.test.ts"` → 280/302 passed, 12 failed, 10 skipped.
 - Failures: 8 container conformance (no Docker daemon), 3 lifecycle cases (undelegated cgroup v2), 1 orphan-reaper assertion. Safe to merge: no; hosted rerun and M1 exit gates are not verified.
