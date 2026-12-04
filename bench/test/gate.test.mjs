@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BUDGETS, gate, p95, validEvidence, compatibleBaseline } from '../lib.mjs';
+import { BUDGETS, gate, p95, validEvidence, compatibleBaseline, workerResults } from '../lib.mjs';
 
 const all = (v) => Object.fromEntries(Object.keys(BUDGETS).map((id) => [id, { p95: v(id) }]));
 const half = (id) => BUDGETS[id].budget / 2;
@@ -75,4 +75,18 @@ test('baseline is tied to machine, software, fixture and measured samples', () =
   assert.equal(compatibleBaseline({ ...base, commit: 'unknown' }, host, fixture), false);
   delete metrics['PERF-9-cold'];
   assert.equal(compatibleBaseline(base, host, fixture), false);
+});
+
+test('worker failure retains completed samples and fails each affected entry', () => {
+  const record = { samples: [1, 3], n: 2, p95: 3 };
+  const stdout = JSON.stringify({ metric: 'PERF-6', result: record }) + '\n{';
+  const result = workerResults({ stdout, status: null, signal: 'SIGTERM' }, ['PERF-5', 'PERF-6']);
+  assert.deepEqual(result['PERF-6'].samples, record.samples);
+  assert.match(result['PERF-6'].error, /SIGTERM/);
+  assert.match(result['PERF-5'].error, /SIGTERM/);
+});
+test('worker completion requires an object per metric', () => {
+  for (const stdout of ['{', 'null', '[]', '{}', '{"PERF-1":4}']) {
+    assert.ok(workerResults({ stdout, status: 0 }, ['PERF-1'])['PERF-1'].error);
+  }
 });
