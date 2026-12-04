@@ -3,10 +3,21 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, symlinkSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { LocalSandbox, SandboxPathError, mountNsAvailable, unshareAvailable } from '../src/sandbox/sandbox.ts';
+import { LocalSandbox as FullSandbox, SandboxPathError, defaultBackend, mountNsAvailable, unshareAvailable } from '../src/sandbox/sandbox.ts';
+import { localOsTool } from '../src/sandbox/localos.ts';
 import { classify, evaluate } from '../src/policy/policy.ts';
 import { builtinTools } from '../src/tools/builtin.ts';
 import { validate } from '../src/tools/registry.ts';
+
+// macOS hosts without a container VM (e.g. GitHub macOS runners) run this suite in Seatbelt light mode (NFR-6, R1.37).
+const DARWIN_LIGHT = process.platform === 'darwin' && defaultBackend() === null;
+class LocalSandbox extends FullSandbox {
+  constructor(id: string, root: string) {
+    super(id, root, { lightMode: DARWIN_LIGHT });
+  }
+}
+const seatbelt = process.platform === 'darwin' ? localOsTool() : null;
+const seatbeltSkip = process.platform !== 'darwin' ? 'macOS only' : !seatbelt && !process.env.HELIX_REQUIRE_SEATBELT ? 'sandbox-exec unusable' : false;
 
 function workspace(): string {
   const dir = mkdtempSync(join(tmpdir(), 'helix-ws-'));
@@ -15,6 +26,31 @@ function workspace(): string {
   writeFileSync(join(dir, 'src', 'a.js'), 'export const x = 1;\nexport const y = 1;\n');
   return dir;
 }
+
+test('macOS Seatbelt light mode confines files and network (SEC-2, NFR-6)', { skip: seatbeltSkip }, async () => {
+  assert.equal(seatbelt?.kind, 'seatbelt', 'HELIX_REQUIRE_SEATBELT: sandbox-exec must work on this macOS host');
+  const outside = mkdtempSync(join(tmpdir(), 'helix-secret-'));
+  writeFileSync(join(outside, 'secret.txt'), 'TOP-SECRET');
+  const home = process.env.HOME!;
+  const sbx = new FullSandbox('sbx_sb1', workspace(), { lightMode: true });
+  try {
+    assert.equal(sbx.provider, 'local-os');
+    assert.equal(sbx.info().isolation, 'light');
+    assert.deepEqual(sbx.info().localOs, { tool: 'seatbelt', proc: false });
+    const r = await sbx.exec(`cat ${join(outside, 'secret.txt')} 2>&1; ls ${home} 2>&1; ls ${home}/.ssh 2>&1; (echo x > /usr/local/helix-x) 2>&1; (echo x > ${home}/helix-x) 2>&1; echo ws > src/new.txt; cat src/a.js; node -e "console.log('node-ok')"`);
+    assert.ok(!r.stdout.includes('TOP-SECRET'), 'host file outside the workspace is unreadable');
+    assert.match(r.stdout, /Operation not permitted/);
+    assert.ok(r.stdout.includes('export const x = 1;'), 'workspace readable');
+    assert.ok(r.stdout.includes('node-ok'), 'toolchain usable');
+    assert.equal(readFileSync(join(sbx.root, 'src', 'new.txt'), 'utf8'), 'ws\n', 'workspace writable');
+    assert.throws(() => readFileSync(join(home, 'helix-x')), 'home not writable');
+    const net = await sbx.exec(`node -e "require('net').connect(53,'8.8.8.8').on('connect',()=>{console.log('CONNECTED');process.exit(0)}).on('error',e=>{console.log('ERR',e.code);process.exit(3)})"`, { timeoutMs: 10_000 });
+    assert.ok(!net.stdout.includes('CONNECTED'), 'no direct network egress');
+    assert.equal(net.exitCode, 3);
+  } finally {
+    sbx.destroy();
+  }
+});
 
 test('sandbox runs commands in the workspace with a scrubbed environment', async () => {
   process.env.GEMINI_API_KEY = 'sbx-test-secret-gemini-123456';
