@@ -63,7 +63,7 @@ try {
   writeFileSync(join(repo, 'src/large.ts'), Array.from({ length: 2000 }, (_, i) => `export function f${i}(a: number, b: number): number { return a * ${i} + b; }`).join('\n') + '\n');
   execFileSync('git', ['init', '-q', '-b', 'bench'], { cwd: repo });
   const args = process.platform === 'linux' ? ['--no-sandbox'] : [];
-  const interactive = () => document.querySelector('#engine-status')?.textContent?.trim() === 'Engine connected'
+  const interactive = () => !!document.querySelector('[aria-label="Workspace path"]:enabled') && document.querySelector('#engine-status')?.textContent?.trim() === 'Engine connected'
     && !(document.querySelector('[aria-label="Workspace path"]') as HTMLInputElement | null)?.disabled;
 
   const cold: number[] = [];
@@ -80,7 +80,7 @@ try {
     if (i === COLD_LAUNCHES - 1) { launched = app; break; }
     await closeApp(app);
   }
-  out['PERF-1'] = { p95: p95(cold), n: cold.length };
+  out['PERF-1'] = { p95: p95(cold), n: cold.length, samples: cold };
 
   try {
     const page = await launched!.firstWindow();
@@ -117,7 +117,7 @@ try {
     await page.getByRole('button', { name: 'Save file', exact: true }).click({ timeout: 5_000 });
     await page.getByRole('status').filter({ hasText: 'Saved to disk' }).waitFor({ timeout: 5_000 });
     if (!readFileSync(join(repo, 'src/large.ts'), 'utf8').endsWith(`// ${text}`)) throw new Error('typed text did not reach the editor');
-    out['PERF-2'] = { p95: p95(samples.slice(20)), n: samples.length - 20 };
+    out['PERF-2'] = { p95: p95(samples.slice(20)), n: samples.length - 20, samples: samples.slice(20) };
   } catch (e) {
     out['PERF-2'] = { error: (e instanceof Error ? e.message : String(e)).split('\n')[0] };
   } finally {
