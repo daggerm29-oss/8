@@ -70,6 +70,7 @@
 
 ## Last session (overwrite each session, max 5 lines)
 
-- PR #23: R1.31 partial, no new roadmap ticks. The conformance command passed 6/6 and TypeScript passed at d80deb2. The scope resolver is tested; per-workspace tool exposure, dispatch and approval isolation are not yet wired.
-- Full engine suite once (started at 30df6cd): `cd packages/engine && node --disable-warning=ExperimentalWarning --test --test-concurrency=1 "test/**/*.test.ts"` → 257/277 passed, 12 failed, 8 skipped. Later scope and header increments received focused checks, not a second full run.
-- Failures: sandbox-conformance (8) and sandbox-lifecycle (4); Docker daemon unavailable, cgroup v2 not delegated, and orphan cleanup assertion failed. Safe to merge: no.
+- PR #23: CI #418 fixes (`d4e7bfa`) passed locally: terminal takeover 5/5 repeat runs, quota 2/2, TypeScript clean. Both affected checks also passed in the full local run.
+- R1.38: reference gate tests 6/6 (`3d9f812`), packaged desktop measured locally (`54d6bf3`), exact G1.4 command reached the runner guard (`860f3d7`). No reference runner or baseline; no roadmap ticks.
+- Full engine suite once (engine code at `54d6bf3`): `cd packages/engine && node --disable-warning=ExperimentalWarning --test --test-concurrency=1 "test/**/*.test.ts"` → 280/302 passed, 12 failed, 10 skipped.
+- Failures: 8 container conformance (no Docker daemon), 3 lifecycle cases (undelegated cgroup v2), 1 orphan-reaper assertion. Safe to merge: no; hosted rerun and M1 exit gates are not verified.
