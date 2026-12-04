@@ -85,3 +85,27 @@ export function markdown(report) {
   }
   return head + table.join('\n') + '\n';
 }
+
+export function workerResults(child, ids) {
+  const lines = (child.stdout ?? '').trim().split('\n');
+  const failed = child.status !== 0 || child.error;
+  const records = {};
+  let complete = false;
+  for (const [i, line] of lines.entries()) {
+    let value;
+    try { value = JSON.parse(line); } catch { continue; }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+    if (i === lines.length - 1 && !failed) {
+      complete = true;
+      for (const id of ids) records[id] = value[id];
+    } else if (value.metric && ids.includes(value.metric)) records[value.metric] = value.result;
+  }
+  for (const id of ids) {
+    const record = records[id];
+    if (!complete || !record || typeof record !== 'object' || Array.isArray(record)) {
+      records[id] = { ...(validEvidence(record) ? record : {}),
+        error: !complete ? 'worker failed: ' + (child.error?.code ?? child.signal ?? child.status ?? 'invalid output') : 'missing or malformed ' + id };
+    }
+  }
+  return records;
+}
