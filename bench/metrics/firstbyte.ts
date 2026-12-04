@@ -43,7 +43,7 @@ try {
     if (arrivals.length === before) throw new Error(`task ${i} finished '${done.status}' without a provider request`);
     if (i >= 2) samples.push(arrivals[before] - t0);
   }
-  out['PERF-3'] = { p95: p95(samples), n: samples.length };
+  out['PERF-3'] = { p95: p95(samples), n: samples.length, samples };
   sock.close();
 } catch (e) {
   out['PERF-3'] = { error: (e instanceof Error ? e.message : String(e)).split('\n')[0] };
