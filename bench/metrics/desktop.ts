@@ -5,7 +5,7 @@
 //         counted only when the typed character reached the editor model.
 // Prints one JSON line { "PERF-1": { p95, n } | { error }, "PERF-2": ... }.
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -25,8 +25,17 @@ function executable(): string {
 }
 
 async function closeApp(app: Awaited<ReturnType<typeof electron.launch>>): Promise<void> {
-  const timer = setTimeout(() => app.process().kill('SIGKILL'), 10_000);
-  try { await app.close(); } catch { app.process().kill('SIGKILL'); } finally { clearTimeout(timer); }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      app.close(),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Electron did not close')), 10_000); }),
+    ]);
+  } catch {
+    app.process().kill('SIGKILL');
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const out: Record<string, unknown> = {};
@@ -40,8 +49,11 @@ try {
     const n = 100 + (process.pid % 500);
     baseEnv.DISPLAY = `:${n}`;
     display = spawn('Xvfb', [baseEnv.DISPLAY, '-screen', '0', '1440x1000x24', '-nolisten', 'tcp'], { stdio: 'ignore' });
+    let displayError: Error | undefined;
+    display.once('error', (error) => { displayError = error; });
     const deadline = Date.now() + 10_000;
     while (!existsSync(`/tmp/.X11-unix/X${n}`)) {
+      if (displayError) throw displayError;
       if (Date.now() > deadline || display.exitCode !== null) throw new Error('Xvfb did not start');
       await new Promise((r) => setTimeout(r, 50));
     }
@@ -80,31 +92,31 @@ try {
     const editor = page.getByRole('textbox', { name: 'Code editor', exact: true });
     await editor.focus();
     await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type('// ');
     await page.evaluate(() => {
       const w = window as unknown as { __helixKeys: number[] };
       w.__helixKeys = [];
-      document.addEventListener('keydown', (e) => {
-        const start = e.timeStamp;
-        requestAnimationFrame(() => {
-          const ch = new MessageChannel();
-          ch.port1.onmessage = () => w.__helixKeys.push(performance.now() - start);
-          ch.port2.postMessage(0);
-        });
+      const channel = new MessageChannel();
+      channel.port1.onmessage = ({ data }) => w.__helixKeys.push(performance.now() - data);
+      document.addEventListener('keydown', (event) => {
+        if (!/^[a-z]$/.test(event.key)) return;
+        requestAnimationFrame(() => channel.port2.postMessage(event.timeStamp));
       }, { capture: true });
     });
     console.error('[bench] PERF-2 typing');
-    const text = 'const helixBenchmarkKeystrokeLatency = 1;'.repeat(Math.ceil(KEYSTROKES / 41)).slice(0, KEYSTROKES);
-    let typed = 0;
-    for (const ch of text) {
-      await page.keyboard.type(ch);
+    const phrase = 'helixbenchmarkkeystrokelatency';
+    const text = phrase.repeat(Math.ceil(KEYSTROKES / phrase.length)).slice(0, KEYSTROKES);
+    for (const key of text) {
+      await page.keyboard.press(key);
       await new Promise((r) => setTimeout(r, 15));
-      if (++typed % 20 === 0) console.error(`[bench] PERF-2 typed ${typed}`);
     }
-    await new Promise((r) => setTimeout(r, 200));
+    await page.waitForFunction((count) => (window as unknown as { __helixKeys: number[] }).__helixKeys.length >= count,
+      KEYSTROKES, { polling: 50, timeout: 5_000 });
     const samples = await page.evaluate(() => (window as unknown as { __helixKeys: number[] }).__helixKeys);
-    const landed = await page.getByTestId('monaco-host').innerText();
-    if (!landed.replace(/\s/g, '').includes(text.slice(-20).replace(/\s/g, ''))) throw new Error('typed text did not reach the editor');
-    if (samples.length < KEYSTROKES) throw new Error(`only ${samples.length}/${KEYSTROKES} keystrokes measured`);
+    if (samples.length !== KEYSTROKES) throw new Error(`expected ${KEYSTROKES} keystrokes, measured ${samples.length}`);
+    await page.getByRole('button', { name: 'Save file', exact: true }).click({ timeout: 5_000 });
+    await page.getByRole('status').filter({ hasText: 'Saved to disk' }).waitFor({ timeout: 5_000 });
+    if (!readFileSync(join(repo, 'src/large.ts'), 'utf8').endsWith(`// ${text}`)) throw new Error('typed text did not reach the editor');
     out['PERF-2'] = { p95: p95(samples.slice(20)), n: samples.length - 20 };
   } catch (e) {
     out['PERF-2'] = { error: (e instanceof Error ? e.message : String(e)).split('\n')[0] };
