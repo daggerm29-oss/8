@@ -34,11 +34,10 @@
 
 ## Current task notes (overwrite when the task changes)
 
-- RESUME HERE: R1.38 Performance harness — `bench/` does not exist yet; start with the 1M LOC fixture generator `bench/fixture.mjs`, then `bench/run.mjs --all` (p95 per PERF-1…13, ±10% gate vs `bench/baseline.json`). A-ref: reference numbers need the self-hosted `helix-reference` runner.
-- R1.37 done at 537cf71 (CI `ci-macos` macos-15 arm64 + macos-15-intel x64: sandbox Seatbelt + real Keychain 8/8 each, `HELIX_REQUIRE_SEATBELT=1` turns a Seatbelt skip into a failure). macOS container-VM backend not run (gap on NFR-6/SEC-2).
-- R1.36 done at 6fa8a05. CI #402: Engine suite passed, CLI cancelled, Electron/E2E/hardening/red-team skipped — not a full green run.
-- Dashboard "Next task" = first unchecked (R1.8b), but R1.8b/R1.15/R1.21/R1.25 are blocked (runner/keys); next-task.mjs skips them in order (decisions.md 2026-12-04).
-- R1.15 still requires HTS-lite and a live run. Vercel `GEMINI_API` ≠ GitHub Actions secret. Keep PR #23 draft and PR #19 parked.
+- RESUME HERE: R1.39 HTS — `evals/hts/validate.mjs` (not yet created): validate a pinned manifest and run hidden tests on the initial checkout and reference solution; then curate the 300 real tasks and 30-task HTS-lite subset. Do not count metadata-only entries as passing.
+- R1.38 blocked: register a `helix-reference` runner; on that runner use `bench/run.mjs --all --hardware reference --update-baseline` to produce the first verified baseline, commit `bench/baseline-reference.json`, then run the unchanged Accept command. Local gate 6/6; packaged PERF-1/2 p95 941 ms/15.7 ms, not reference evidence.
+- CI #418 fixes in `d4e7bfa`: focused terminal history 5/5 repeated; focused disk quota 2/2 (includes host churn); TypeScript passed. Check GitHub Actions on the branch tip for the hosted rerun.
+- R1.15 still needs HTS-lite and a live run; Vercel `GEMINI_KEY` is not the GitHub Actions secret `GEMINI_API`. Keep PR #23 draft while M1 is incomplete; PR #19 stays parked.
 
 ## Ideas parking lot (one line each, max 15 — do not implement)
 
