@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ensureFixture } from './fixture.mjs';
-import { BUDGETS, gate, markdown, compatibleBaseline, validEvidence } from './lib.mjs';
+import { BUDGETS, gate, markdown, compatibleBaseline, validEvidence, workerResults } from './lib.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const { values } = parseArgs({
@@ -88,16 +88,7 @@ for (const [script, ...args] of groups) {
   const child = spawnSync(process.execPath, ['--expose-gc', '--disable-warning=ExperimentalWarning', join(here, 'metrics', script), ...args], {
     env: childEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], timeout: 60 * 60_000, maxBuffer: 64 * 1024 * 1024,
   });
-  const last = (child.stdout ?? '').trim().split('\n').pop() ?? '';
-  try {
-    if (child.status !== 0 || child.error) throw Error('metric process failed');
-    const output = JSON.parse(last);
-    for (const id of idsByScript[script]) results[id] = output[id] ?? { error: script + ' omitted ' + id };
-  } catch {
-    const error = `${script} failed to return results (exit ${child.status}, signal ${child.signal}, ${child.error?.message ?? 'invalid output'})`;
-    console.error('[bench] ' + error);
-    for (const id of idsByScript[script]) results[id] = { error };
-  }
+  Object.assign(results, workerResults(child, idsByScript[script]));
 }
 
 for (const id of Object.keys(BUDGETS)) if (!results[id]) results[id] = { error: 'not measured: no harness wired for this metric yet' };
