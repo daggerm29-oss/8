@@ -69,13 +69,20 @@ test('agent and user terminals are separate PTYs; every command is stored with e
     // Input never interleaves: the agent cannot type into a user terminal; a user only interrupts an agent one.
     assert.throws(() => user!.write('rm -rf .\r', 'agent'), TerminalWriteDenied);
     assert.throws(() => agent!.write('ls\r', 'user'), TerminalWriteDenied);
+    const beforeInterrupt = agentOut.length;
     agent.write('\x03', 'user');
     assert.throws(() => user!.transcript('agent'), /policy/, 'agent reads user terminals only when policy allows');
     agent.takeOver();
     assert.equal(agent.kind, 'user');
     assert.throws(() => agent!.write('echo again\r', 'agent'), TerminalWriteDenied);
+    // Bash can flush pending input while handling Ctrl-C. Wait for its replacement prompt before typing.
+    await until('the prompt after Ctrl-C', () => /helix:[^\r\n]*[$#] /.test(agentOut.slice(beforeInterrupt).join('')));
     await run(agent, 'echo taken-over', 'user');
-    assert.equal(agent.commands().at(-1)?.kind, 'user');
+    const takenOver = agent.commands().at(-1);
+    assert.equal(takenOver?.kind, 'user');
+    assert.equal(takenOver.command, 'echo taken-over');
+    assert.equal(takenOver.exitCode, 0);
+    assert.match(takenOver.output, /(?:^|\n)taken-over\n/);
 
     const permitted = open('user', 'user 2 (shared)', true);
     await run(permitted, 'echo shared-with-agent', 'user');

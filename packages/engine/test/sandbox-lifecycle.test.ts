@@ -95,6 +95,7 @@ test('disk filler is stopped by the quota while other host writers free space on
         requireLimit(sbx, 'disk');
         const many = await sbx.exec('i=0; while :; do head -c 4194304 /dev/zero > f$i || exit 9; i=$((i+1)); done', { timeoutMs: 30_000 });
         assert.equal(many.timedOut, false, 'multi-file filler killed by the quota watcher, not the timeout');
+        assert.ok(sbx.limitEvents().disk >= 1, `run ${run}: disk quota kill recorded under host churn`);
         const used = readdirSync(ws).filter((n) => /^f\d+$/.test(n)).length * 4 * MiB;
         assert.ok(used <= 32 * MiB + 16 * MiB, `run ${run}: filler stopped near the quota under host churn (${used} bytes written)`);
       } finally {

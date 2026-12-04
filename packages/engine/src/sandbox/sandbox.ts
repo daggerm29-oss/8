@@ -569,6 +569,9 @@ export class LocalSandbox {
       return n;
     };
     const quota = this.limits.diskBytes;
+    // A small quota can be consumed inside the ordinary 50 ms scan window, even on the first write burst.
+    const smallQuota = quota <= 64 * 1024 * 1024;
+    const scanInterval = smallQuota ? 10 : 50;
     const step = (used: number) => used + Math.max((quota - used) / 2, 1024 * 1024);
     let anchor = { free: free(), used: 0 };
     let threshold = step(0);
@@ -579,15 +582,15 @@ export class LocalSandbox {
     const timer = setInterval(() => {
       if (checking) return;
       if (this.destroyed || !this.processes.size) { clearInterval(timer); if (this.diskTimer === timer) this.diskTimer = null; return; }
-      // statfs is filesystem-wide: frees by other host writers can hide the sandbox's writes, so du also runs every 50 ms,
-      // and the growth rate du measured projects usage past the next unfrozen du (+ its own run time) to decide freezing.
+      // Host frees can hide a write from statfs. For small limits, freeze on the first and every subsequent scan
+      // rather than waiting for enough measured growth to predict an overrun.
       const now = Date.now();
       const projected = lastUsed + rate * (now - lastDu + 100);
       const suspect = anchor.used + (anchor.free - free()) > threshold || projected > threshold;
-      if (!suspect && now - lastDu < 50) return;
+      if (!suspect && now - lastDu < scanInterval) return;
       checking = true;
       void (async () => {
-        const frozeHere = suspect && !!this.cg && !this.suspended;
+        const frozeHere = (suspect || smallQuota) && !!this.cg && !this.suspended;
         if (frozeHere) await this.cg!.freeze().catch(() => {});
         const used = (await duBytesAsync(dirs)) - this.diskWatch!.baseline;
         const at = Date.now();
